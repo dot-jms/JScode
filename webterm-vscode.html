@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebTerm</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@vscode/codicons@0.0.36/dist/codicon.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<style>
+:root{--bg:#1f1f1f;--side:#181818;--act:#181818;--bd:#2b2b2b;--fg:#cccccc;--dim:#9d9d9d;--acc:#0078d4;--hov:#2a2d2e;--sel:#04395e;--tab:#181818}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px -apple-system,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.codicon{font-size:16px;line-height:1}
+#app{display:flex;flex-direction:column;height:100%}
+#main{flex:1;display:flex;min-height:0}
+#activity{width:48px;background:var(--act);border-right:1px solid var(--bd);display:flex;flex-direction:column;align-items:center;flex:none}
+#activity .sp{flex:1}
+.ab{width:48px;height:48px;display:flex;align-items:center;justify-content:center;color:var(--dim);cursor:pointer;position:relative}
+.ab .codicon{font-size:24px}.ab:hover{color:#fff}
+.ab.on{color:#fff}.ab.on::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;background:var(--acc)}
+#sidebar{width:260px;background:var(--side);border-right:1px solid var(--bd);display:flex;flex-direction:column;flex:none;min-width:0}
+#sidebar.hide{display:none}
+.sbh{height:35px;display:flex;align-items:center;padding:0 8px 0 20px;font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--dim);flex:none}
+.sbh .sp{flex:1}.ico{cursor:pointer;padding:3px;border-radius:4px;color:var(--fg);display:inline-flex}.ico:hover{background:#ffffff1a}
+#tree{flex:1;overflow:auto;padding-bottom:8px}
+.rootrow{display:flex;align-items:center;height:22px;padding:0 8px;font-weight:700;font-size:11px;text-transform:uppercase;cursor:pointer;gap:2px}
+.rootrow .sp{flex:1}.rootrow .ico{opacity:0}.rootrow:hover .ico,#tree:hover .rootrow .ico{opacity:1}
+.row{display:flex;align-items:center;height:22px;cursor:pointer;white-space:nowrap;gap:4px;padding-right:6px}
+.row:hover{background:var(--hov)}.row.sel{background:var(--sel)}
+.row .nm{flex:1;overflow:hidden;text-overflow:ellipsis}.row .acts{display:none;gap:2px}.row:hover .acts{display:flex}
+.row .codicon-folder,.row .codicon-folder-opened{color:#c09553}.row .codicon-file{color:#9d9d9d}
+.msg{padding:12px 20px;color:var(--dim);line-height:1.5}
+#editorcol{flex:1;display:flex;flex-direction:column;min-width:0}
+#tabs{height:35px;background:var(--tab);display:flex;overflow-x:auto;flex:none;border-bottom:1px solid var(--bd)}
+#tabs::-webkit-scrollbar{height:0}
+.tab{display:flex;align-items:center;gap:6px;padding:0 10px 0 12px;min-width:110px;max-width:220px;border-right:1px solid var(--bd);color:var(--dim);cursor:pointer;white-space:nowrap;background:var(--tab);position:relative}
+.tab.on{background:var(--bg);color:#fff}.tab.on::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--acc)}
+.tab .x{margin-left:auto;padding:2px;border-radius:4px;visibility:hidden}.tab:hover .x,.tab.on .x{visibility:visible}.tab .x:hover{background:#ffffff1a}
+.tab .dot{margin-left:auto;font-size:12px}
+#editorarea{flex:1;min-height:60px;position:relative;min-width:0}
+#monaco,#fallback,#welcome{position:absolute;inset:0}
+#fallback{width:100%;height:100%;background:var(--bg);color:var(--fg);border:0;padding:10px;font:14px Menlo,Consolas,monospace;resize:none;outline:none;display:none}
+#welcome{padding:40px 60px;overflow:auto;display:none}
+#welcome h1{font-weight:400;font-size:30px;margin:0 0 6px}#welcome h2{font-size:15px;font-weight:400;color:var(--dim);margin:0 0 26px}
+#welcome h3{font-weight:500;font-size:15px;margin:22px 0 8px}#welcome a{color:#3794ff;cursor:pointer;display:block;margin:5px 0}
+#welcome kbd{background:#333;border:1px solid #444;border-radius:3px;padding:1px 6px;font-size:12px}
+#vsplit{height:4px;cursor:ns-resize;background:transparent;flex:none;margin-top:-2px;z-index:5;position:relative}
+#vsplit:hover,#vsplit.drag{background:var(--acc)}
+#panel{height:260px;background:var(--side);border-top:1px solid var(--bd);display:flex;flex-direction:column;flex:none;min-height:60px}
+#panel.hide{display:none}#vsplit.hide{display:none}
+#ptabs{height:35px;display:flex;align-items:center;padding:0 8px 0 16px;gap:22px;flex:none}
+.pt{color:var(--dim);font-size:11px;text-transform:uppercase;cursor:pointer;height:35px;display:flex;align-items:center;border-bottom:1px solid transparent;gap:6px}
+.pt.on{color:#fff;border-bottom-color:var(--acc)}.pt:hover{color:#fff}
+.badge{background:var(--acc);color:#fff;border-radius:10px;font-size:11px;padding:0 6px;line-height:16px}
+#ptabs .sp{flex:1}
+#pbody{flex:1;display:flex;min-height:0}
+#termwrap{flex:1;min-width:0;position:relative;padding:4px 0 0 14px}
+#term{position:absolute;inset:4px 0 0 14px}
+#termlist{width:150px;border-left:1px solid var(--bd);flex:none;padding-top:4px}
+.tl{display:flex;align-items:center;gap:6px;padding:3px 10px;color:var(--fg)}.tl.on{background:#ffffff14}
+#pickbar{display:none;padding:8px 14px;gap:10px;align-items:center;color:var(--dim)}
+button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 12px;font:inherit;cursor:pointer}button:hover{filter:brightness(1.15)}
+.pplace{padding:14px 18px;color:var(--dim);display:none;flex:1}
+#status{height:22px;background:var(--side);border-top:1px solid var(--bd);display:flex;align-items:center;padding:0 10px;gap:16px;font-size:12px;color:var(--dim);flex:none}
+#status .sp{flex:1}#status .ok{color:#89d185}
+#toast{position:fixed;right:16px;bottom:34px;background:#252526;border:1px solid #454545;padding:8px 14px;border-radius:4px;display:none;z-index:20}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="main">
+  <div id="activity">
+   <div class="ab on" data-view="explorer" title="Explorer (Ctrl+B)"><i class="codicon codicon-files"></i></div>
+   <div class="ab" data-view="search" title="Search"><i class="codicon codicon-search"></i></div>
+   <div class="ab" data-view="scm" title="Source Control"><i class="codicon codicon-source-control"></i></div>
+   <div class="ab" data-view="run" title="Run and Debug"><i class="codicon codicon-debug-alt"></i></div>
+   <div class="ab" data-view="ext" title="Extensions"><i class="codicon codicon-extensions"></i></div>
+   <div class="sp"></div>
+   <div class="ab" title="Accounts"><i class="codicon codicon-account"></i></div>
+   <div class="ab" title="Manage"><i class="codicon codicon-settings-gear"></i></div>
+  </div>
+  <div id="sidebar">
+   <div class="sbh"><span id="sbtitle">Explorer</span><span class="sp"></span><span class="ico" title="More"><i class="codicon codicon-ellipsis"></i></span></div>
+   <div id="tree"></div>
+  </div>
+  <div id="editorcol">
+   <div id="tabs"></div>
+   <div id="editorarea"><div id="monaco"></div><textarea id="fallback" spellcheck="false"></textarea><div id="welcome"></div></div>
+   <div id="vsplit"></div>
+   <div id="panel">
+    <div id="ptabs">
+     <div class="pt" data-p="problems">Problems</div><div class="pt" data-p="output">Output</div>
+     <div class="pt" data-p="debug">Debug Console</div><div class="pt on" data-p="terminal">Terminal</div>
+     <div class="pt" data-p="ports">Ports</div>
+     <span class="sp"></span>
+     <span class="ico" id="newterm" title="Clear terminal"><i class="codicon codicon-trash"></i></span>
+     <span class="ico" id="maxp" title="Maximize panel"><i class="codicon codicon-chevron-up"></i></span>
+     <span class="ico" id="closep" title="Close panel (Ctrl+J)"><i class="codicon codicon-close"></i></span>
+    </div>
+    <div id="pickbar"><span>The browser can't read the VM files next to this page.</span><button id="pick">Select VM files</button></div>
+    <div id="pbody">
+     <div id="termwrap"><div id="term"></div></div>
+     <div id="termlist"><div class="tl on"><i class="codicon codicon-terminal"></i> bash</div></div>
+     <div class="pplace" id="pplace"></div>
+    </div>
+   </div>
+  </div>
+ </div>
+ <div id="status"><span id="st-vm">loading</span><span>Alpine Linux i686</span><span class="sp"></span><span id="st-pos"></span><span id="st-lang"></span></div>
+</div>
+<div id="toast"></div>
+<input type="file" id="picker" multiple hidden><input type="file" id="upfiles" multiple hidden>
+
+<script>
+(async function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const toast = (m, ms = 2500) => { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", ms); };
+  const setStatus = (txt, ok) => $("st-vm").innerHTML = (ok ? '<span class="ok">&#9679;</span> ' : "") + esc(txt);
+  const FILES = {lib:"libv86.js", wasm:"v86.wasm", bios:"seabios.bin", vga:"vgabios.bin", kernel:"bzimage", initrd:"initrd.img"};
+  const MEM_MB = 1024;
+  const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  /* ---------- terminal ---------- */
+  if (typeof Terminal === "undefined") { document.body.insertAdjacentHTML("afterbegin", "<pre style='color:#f66;padding:10px;position:absolute;z-index:99'>xterm.js failed to load (CDN blocked?).</pre>"); return; }
+  const term = new Terminal({cursorBlink:true, fontSize:14, fontFamily:"Menlo,Consolas,'Courier New',monospace", theme:{background:"#181818", foreground:"#cccccc"}});
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit); term.open($("term"));
+  const doFit = () => { try { fit.fit(); } catch (e) {} };
+  doFit();
+  let emu = null, ready = false;
+  const syncSize = () => { if (ready && emu) emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "\n"); };
+  let rt; addEventListener("resize", () => { doFit(); clearTimeout(rt); rt = setTimeout(syncSize, 700); });
+  const log = m => term.write("[boot] " + m + "\r\n");
+
+  /* ---------- editor (Monaco, with textarea fallback) ---------- */
+  let monacoOK = false, editor = null;
+  await new Promise(res => {
+    const s = document.createElement("script"); s.src = MONACO + "/loader.js";
+    s.onload = () => {
+      try {
+        const base = MONACO.replace(/\/vs$/, "/");
+        window.MonacoEnvironment = {getWorkerUrl: () => URL.createObjectURL(new Blob(["self.MonacoEnvironment={baseUrl:'" + base + "'};importScripts('" + MONACO + "/base/worker/workerMain.js');"], {type:"text/javascript"}))};
+        require.config({paths:{vs:MONACO}});
+        require(["vs/editor/editor.main"], () => res(true), () => res(false));
+      } catch (e) { res(false); }
+    };
+    s.onerror = () => res(false); document.head.appendChild(s);
+  }).then(ok => monacoOK = ok);
+  if (monacoOK) {
+    monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true, rules:[], colors:{"editor.background":"#1f1f1f", "minimap.background":"#1f1f1f"}});
+    editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:14, minimap:{enabled:true}, scrollBeyondLastLine:false, model:null});
+    editor.onDidChangeCursorPosition(e => $("st-pos").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
+  } else { toast("Monaco editor couldn't load - using a plain text box", 6000); }
+
+  /* ---------- tabs ---------- */
+  const tabs = []; let active = null;
+  const baseName = p => p.split("/").pop();
+  function renderTabs() {
+    $("tabs").innerHTML = tabs.map(t => '<div class="tab' + (t === active ? " on" : "") + '" data-id="' + t.id + '"><i class="codicon codicon-' + (t.welcome ? "info" : "file") + '"></i><span>' + esc(t.title) + '</span>' +
+      (t.dirty ? '<span class="dot">&#9679;</span>' : '<span class="x codicon codicon-close" data-x="' + t.id + '"></span>') + '</div>').join("");
+  }
+  function show(t) {
+    active = t; renderTabs();
+    $("welcome").style.display = t && t.welcome ? "block" : "none";
+    $("monaco").style.display = monacoOK && t && !t.welcome ? "block" : "none";
+    $("fallback").style.display = !monacoOK && t && !t.welcome ? "block" : "none";
+    if (t && !t.welcome) {
+      if (monacoOK) { editor.setModel(t.model); editor.focus(); $("st-lang").textContent = t.model.getLanguageId(); }
+      else { $("fallback").value = t.text; }
+    } else { $("st-pos").textContent = ""; $("st-lang").textContent = ""; }
+    markTree();
+  }
+  const curText = t => monacoOK ? t.model.getValue() : (t === active ? $("fallback").value : t.text);
+  $("fallback").addEventListener("input", () => { if (active && !active.welcome) { active.text = $("fallback").value; active.dirty = active.text !== active.saved; renderTabs(); } });
+  function closeTab(t) {
+    if (t.dirty && !confirm(t.title + " has unsaved changes. Close anyway?")) return;
+    const i = tabs.indexOf(t); tabs.splice(i, 1); if (t.model) t.model.dispose();
+    show(active === t ? (tabs[i] || tabs[i - 1] || null) : active);
+  }
+  $("tabs").addEventListener("click", e => {
+    const x = e.target.closest("[data-x]"); if (x) { closeTab(tabs.find(t => t.id === x.dataset.x)); return; }
+    const tb = e.target.closest(".tab"); if (tb) show(tabs.find(t => t.id === tb.dataset.id));
+  });
+  $("tabs").addEventListener("auxclick", e => { const tb = e.target.closest(".tab"); if (tb && e.button === 1) closeTab(tabs.find(t => t.id === tb.dataset.id)); });
+
+  function openWelcome() {
+    let t = tabs.find(x => x.welcome);
+    if (!t) { t = {id:"welcome", title:"Welcome", welcome:true}; tabs.unshift(t); }
+    show(t);
+  }
+  $("welcome").innerHTML = '<h1>WebTerm</h1><h2>Linux (Alpine) running inside your browser</h2><h3>Start</h3>' +
+    '<a data-w="newfile"><i class="codicon codicon-new-file"></i> New file&hellip;</a><a data-w="upload"><i class="codicon codicon-cloud-upload"></i> Upload files from your computer</a><a data-w="term"><i class="codicon codicon-terminal"></i> Focus the terminal</a>' +
+    '<h3>Shortcuts</h3><div><kbd>Ctrl</kbd>+<kbd>S</kbd> save &nbsp; <kbd>Ctrl</kbd>+<kbd>B</kbd> sidebar &nbsp; <kbd>Ctrl</kbd>+<kbd>J</kbd> panel &nbsp; <kbd>Ctrl</kbd>+<kbd>`</kbd> terminal</div>' +
+    '<h3>Try in the terminal</h3><div style="font-family:Menlo,Consolas,monospace;color:#ce9178;line-height:1.7">echo \'print("hi from python")\' &gt; hello.py<br>python3 hello.py</div><p style="color:var(--dim)">Files you create in the terminal show up in the Explorer. The Explorer shows <b>/mnt</b>; everything outside it resets when you close the tab.</p>';
+  $("welcome").addEventListener("click", e => { const a = e.target.closest("[data-w]"); if (!a) return; ({newfile:() => newFile(), upload:() => $("upfiles").click(), term:() => term.focus()})[a.dataset.w](); });
+
+  /* ---------- explorer / filesystem (v86 9p) ---------- */
+  const expanded = new Set(["/"]); let selected = "/", rootOpen = true, lastSig = "";
+  const join = (d, n) => (d === "/" ? "" : d) + "/" + n;
+  const parentOf = p => p.replace(/\/[^/]*$/, "") || "/";
+  const isDir = p => { try { const i = emu.fs9p.SearchPath(p); return i.id !== -1 && emu.fs9p.IsDirectory(i.id); } catch (e) { return false; } };
+  function listDir(p) {
+    let names = []; try { names = emu.fs9p.read_dir(p) || []; } catch (e) {}
+    const items = names.map(n => ({n, p:join(p, n), d:isDir(join(p, n))}));
+    items.sort((a, b) => (b.d - a.d) || a.n.toLowerCase().localeCompare(b.n.toLowerCase()));
+    return items;
+  }
+  function renderTree() {
+    if (!ready) { $("tree").innerHTML = '<div class="msg">Waiting for the Linux VM to finish booting&hellip;</div>'; return; }
+    let h = '<div class="rootrow" data-root="1"><i class="codicon codicon-chevron-' + (rootOpen ? "down" : "right") + '"></i><span>WebTerm [Linux]</span><span class="sp"></span>' +
+      '<span class="ico" data-a="newfile" title="New File"><i class="codicon codicon-new-file"></i></span><span class="ico" data-a="newfolder" title="New Folder"><i class="codicon codicon-new-folder"></i></span>' +
+      '<span class="ico" data-a="refresh" title="Refresh"><i class="codicon codicon-refresh"></i></span><span class="ico" data-a="upload" title="Upload files"><i class="codicon codicon-cloud-upload"></i></span></div>';
+    const walk = (dir, depth) => {
+      for (const it of listDir(dir)) {
+        const open = it.d && expanded.has(it.p);
+        h += '<div class="row' + (it.p === selected ? " sel" : "") + '" data-p="' + esc(it.p) + '" data-d="' + (it.d ? 1 : 0) + '" style="padding-left:' + (12 + depth * 12) + 'px">' +
+          (it.d ? '<i class="codicon codicon-chevron-' + (open ? "down" : "right") + '"></i><i class="codicon codicon-folder' + (open ? "-opened" : "") + '"></i>' : '<span style="width:16px"></span><i class="codicon codicon-file"></i>') +
+          '<span class="nm">' + esc(it.n) + '</span><span class="acts">' + (it.d ? "" : '<i class="ico codicon codicon-cloud-download" data-a="dl" title="Download"></i>') + '<i class="ico codicon codicon-trash" data-a="del" title="Delete"></i></span></div>';
+        if (open) walk(it.p, depth + 1);
+      }
+    };
+    if (rootOpen) { walk("/", 0); if (!listDir("/").length) h += '<div class="msg">This folder is empty.<br>Create a file with the buttons above, upload one, or make files in the terminal.</div>'; }
+    $("tree").innerHTML = h;
+  }
+  const markTree = () => { if (active && active.path) selected = active.path; renderTree(); };
+  const sigOf = () => { const out = []; const w = d => { for (const it of listDir(d)) { out.push(it.p + (it.d ? "/" : "")); if (it.d && expanded.has(it.p)) w(it.p); } }; if (rootOpen) w("/"); return out.join("|"); };
+  setInterval(() => { if (!ready || document.hidden || $("sidebar").classList.contains("hide")) return; const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
+
+  async function openFile(p) {
+    let t = tabs.find(x => x.path === p); if (t) { show(t); return; }
+    let data; try { data = await emu.read_file(p); } catch (e) { toast("Could not read " + p); return; }
+    if (data.length > 3e6) { toast("File too large to edit (" + Math.round(data.length / 1e6) + " MB)"); return; }
+    if (data.subarray(0, 8000).includes(0)) { toast("Binary file - use the download button instead"); return; }
+    const text = dec.decode(data);
+    t = {id:"f" + Math.random().toString(36).slice(2), path:p, title:baseName(p), saved:text, text, dirty:false};
+    if (monacoOK) {
+      t.model = monaco.editor.createModel(text, undefined, monaco.Uri.file(p));
+      t.model.onDidChangeContent(() => { const d = t.model.getValue() !== t.saved; if (d !== t.dirty) { t.dirty = d; renderTabs(); } });
+    }
+    tabs.push(t); show(t);
+  }
+  async function saveActive() {
+    const t = active; if (!t || t.welcome) return;
+    const text = curText(t);
+    try { await emu.create_file(t.path, enc.encode(text)); t.saved = text; t.dirty = false; renderTabs(); toast("Saved " + t.path); }
+    catch (e) { toast("Save failed: " + e); }
+  }
+  const targetDir = () => isDir(selected) ? selected : parentOf(selected);
+  const validName = n => n && !/[\/\\]/.test(n) && n !== "." && n !== "..";
+  async function newFile() {
+    if (!ready) return toast("VM still booting");
+    const n = (prompt("New file name (in " + targetDir() + "):") || "").trim(); if (!n) return;
+    if (!validName(n)) return toast("Invalid name");
+    const p = join(targetDir(), n);
+    try { await emu.create_file(p, new Uint8Array(0)); expanded.add(targetDir()); lastSig = ""; renderTree(); openFile(p); } catch (e) { toast("Could not create: " + e); }
+  }
+  function newFolder() {
+    if (!ready) return toast("VM still booting");
+    const n = (prompt("New folder name (in " + targetDir() + "):") || "").trim(); if (!n) return;
+    if (!validName(n)) return toast("Invalid name");
+    try { const par = emu.fs9p.SearchPath(targetDir()); emu.fs9p.CreateDirectory(n, par.id); expanded.add(targetDir()); expanded.add(join(targetDir(), n)); lastSig = ""; renderTree(); } catch (e) { toast("Could not create folder: " + e); }
+  }
+  function deletePath(p) {
+    if (!confirm("Delete " + p + "?")) return;
+    try {
+      const rm = q => { if (isDir(q)) for (const n of (emu.fs9p.read_dir(q) || [])) rm(join(q, n)); const i = emu.fs9p.SearchPath(q); emu.fs9p.Unlink(i.parentid, baseName(q)); };
+      rm(p);
+      for (const t of tabs.filter(x => x.path && (x.path === p || x.path.startsWith(p + "/")))) { t.dirty = false; closeTab(t); }
+      if (selected === p || selected.startsWith(p + "/")) selected = "/";
+      lastSig = ""; renderTree();
+    } catch (e) { toast("Delete failed: " + e); }
+  }
+  async function download(p) {
+    try { const d = await emu.read_file(p); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([d])); a.download = baseName(p); a.click(); }
+    catch (e) { toast("Download failed: " + e); }
+  }
+  $("tree").addEventListener("click", e => {
+    const act = e.target.closest("[data-a]"); const row = e.target.closest(".row");
+    if (act) {
+      e.stopPropagation(); const a = act.dataset.a;
+      if (a === "newfile") newFile(); else if (a === "newfolder") newFolder(); else if (a === "refresh") { lastSig = ""; renderTree(); }
+      else if (a === "upload") $("upfiles").click(); else if (a === "dl") download(row.dataset.p); else if (a === "del") deletePath(row.dataset.p);
+      return;
+    }
+    if (e.target.closest("[data-root]")) { rootOpen = !rootOpen; selected = "/"; renderTree(); return; }
+    if (!row) return; const p = row.dataset.p; selected = p;
+    if (row.dataset.d === "1") { expanded.has(p) ? expanded.delete(p) : expanded.add(p); lastSig = ""; renderTree(); } else { renderTree(); openFile(p); }
+  });
+  $("upfiles").onchange = async e => {
+    if (!ready) return toast("VM still booting");
+    const d = targetDir();
+    for (const f of e.target.files) { await emu.create_file(join(d, f.name), new Uint8Array(await f.arrayBuffer())); }
+    toast("Uploaded " + e.target.files.length + " file(s) to " + d); e.target.value = ""; lastSig = ""; renderTree();
+  };
+
+  /* ---------- activity bar, panel tabs, resizing, shortcuts ---------- */
+  document.querySelectorAll(".ab[data-view]").forEach(b => b.onclick = () => {
+    const v = b.dataset.view, sb = $("sidebar");
+    if (b.classList.contains("on") && !sb.classList.contains("hide")) { sb.classList.add("hide"); b.classList.remove("on"); }
+    else {
+      sb.classList.remove("hide"); document.querySelectorAll(".ab[data-view]").forEach(x => x.classList.toggle("on", x === b));
+      $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Run and Debug", ext:"Extensions"}[v];
+      if (v === "explorer") renderTree(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : v === "run" ? "Run code from the terminal, e.g. <code>python3 file.py</code>." : "Not available in WebTerm yet.") + '</div>';
+    }
+    setTimeout(() => { doFit(); editor && editor.layout(); }, 0);
+  });
+  function showPanelTab(p) {
+    document.querySelectorAll(".pt").forEach(x => x.classList.toggle("on", x.dataset.p === p));
+    const isT = p === "terminal";
+    $("termwrap").style.display = isT ? "" : "none"; $("termlist").style.display = isT ? "" : "none";
+    $("pplace").style.display = isT ? "none" : "block";
+    if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
+    else { doFit(); term.focus(); }
+  }
+  document.querySelectorAll(".pt").forEach(x => x.onclick = () => showPanelTab(x.dataset.p));
+  const togglePanel = () => { $("panel").classList.toggle("hide"); $("vsplit").classList.toggle("hide"); setTimeout(() => { doFit(); editor && editor.layout(); if (!$("panel").classList.contains("hide")) term.focus(); }, 0); };
+  $("closep").onclick = togglePanel;
+  $("newterm").onclick = () => { term.clear(); if (ready) emu.serial0_send("\n"); term.focus(); };
+  let maxed = false;
+  $("maxp").onclick = () => { maxed = !maxed; $("panel").style.height = maxed ? (innerHeight - 120) + "px" : "260px"; setTimeout(() => { doFit(); editor && editor.layout(); syncSize(); }, 0); };
+  $("vsplit").onmousedown = e => {
+    e.preventDefault(); $("vsplit").classList.add("drag");
+    const mv = ev => { const h = Math.max(70, Math.min(innerHeight - 160, innerHeight - ev.clientY - 22)); $("panel").style.height = h + "px"; doFit(); };
+    const up = () => { $("vsplit").classList.remove("drag"); removeEventListener("mousemove", mv); removeEventListener("mouseup", up); doFit(); editor && editor.layout(); syncSize(); };
+    addEventListener("mousemove", mv); addEventListener("mouseup", up);
+  };
+  addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase();
+    if (k === "s") { e.preventDefault(); saveActive(); }
+    else if (k === "b") { e.preventDefault(); document.querySelector('.ab[data-view="explorer"]').click(); }
+    else if (k === "j") { e.preventDefault(); togglePanel(); }
+    else if (e.key === "`") { e.preventDefault(); if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }
+  }, true);
+
+  /* ---------- boot the Linux VM ---------- */
+  openWelcome(); renderTree();
+  const bufs = {};
+  try {
+    for (const k in FILES) {
+      setStatus("loading " + FILES[k]);
+      try { const r = await fetch(FILES[k]); if (r.ok) bufs[k] = await r.arrayBuffer(); } catch (e) {}
+    }
+    let missing = Object.keys(FILES).filter(k => !bufs[k]);
+    if (missing.length) {
+      term.write("\r\nThe browser can't read the VM files next to this page by itself.\r\nClick \x1b[1;36mSelect VM files\x1b[0m, open the unzipped folder, press Ctrl+A, then Open.\r\nNeeded: " + missing.map(k => FILES[k]).join(", ") + "\r\n");
+      setStatus("waiting for VM files");
+      $("pickbar").style.display = "flex"; $("pick").onclick = () => $("picker").click();
+      await new Promise(resolve => {
+        $("picker").onchange = async e => {
+          const byName = {}; for (const f of e.target.files) byName[f.name] = f;
+          for (const k of missing) if (byName[FILES[k]]) { setStatus("reading " + FILES[k]); bufs[k] = await byName[FILES[k]].arrayBuffer(); }
+          missing = Object.keys(FILES).filter(k => !bufs[k]);
+          if (!missing.length) { $("pickbar").style.display = "none"; resolve(); } else term.write("[still missing] " + missing.map(k => FILES[k]).join(", ") + "\r\n");
+        };
+      });
+    }
+    await new Promise((res, rej) => {
+      const s = document.createElement("script"); s.src = URL.createObjectURL(new Blob([bufs.lib], {type:"text/javascript"}));
+      s.onload = res; s.onerror = () => rej(new Error("libv86.js would not run")); document.head.appendChild(s);
+    });
+    const V = window.V86 || window.V86Starter; if (!V) throw new Error("V86 not defined");
+    setStatus("booting Linux (30-90 s)"); term.write("Booting Linux... first prompt can take a minute.\r\n");
+    emu = new V({
+      wasm_path: URL.createObjectURL(new Blob([bufs.wasm], {type:"application/wasm"})),
+      memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024,
+      bios:{buffer:bufs.bios}, vga_bios:{buffer:bufs.vga}, bzimage:{buffer:bufs.kernel}, initrd:{buffer:bufs.initrd},
+      filesystem:{}, cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi",
+      autostart:true, disable_keyboard:true, disable_mouse:true
+    });
+    let tail = "";
+    emu.add_listener("serial0-output-byte", b => {
+      term.write(new Uint8Array([b]));
+      if (!ready) { tail = (tail + String.fromCharCode(b)).slice(-20);
+        if (tail.includes("WEBTERM_READY")) {
+          ready = true; setStatus("running", true);
+          setTimeout(() => { emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          lastSig = ""; renderTree(); term.focus();
+        } }
+    });
+    term.onData(d => emu.serial0_send(d));
+  } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
+})();
+</script>
+</body>
+</html>
