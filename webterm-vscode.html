@@ -416,6 +416,19 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   }
   $("tree").addEventListener("click", async e => { const d = e.target.closest(".hit"); if (!d) return; await openFile(d.dataset.f); if (monacoOK && active && active.path === d.dataset.f) { editor.revealLineInCenter(+d.dataset.l); editor.setPosition({lineNumber:+d.dataset.l, column:1}); } });
 
+  async function fromUrl() {
+    if (!ready) return toast("VM still booting");
+    let u = (prompt("Download a file from this web link:") || "").trim(); if (!u) return;
+    u = u.replace(/^https:\/\/github\.com\/([^\/]+\/[^\/]+)\/blob\//, "https://raw.githubusercontent.com/$1/");
+    try {
+      const url = new URL(u), r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status);
+      let n = url.pathname.split("/").pop(); try { n = decodeURIComponent(n); } catch (e) {}
+      if (!validName(n)) n = "download.txt";
+      const d = targetDir(), p = join(d, n);
+      if (emu.fs9p.SearchPath(p).id !== -1 && !confirm("Replace " + p + "?")) return;
+      await emu.create_file(p, new Uint8Array(await r.arrayBuffer())); expanded.add(d); lastSig = ""; renderTree(); toast("Downloaded " + p);
+    } catch (e) { toast("Couldn't download it. The site may not allow this, or it's blocked.", 6000); }
+  }
   async function download(p) {
     try { const d = await emu.read_file(p); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([d])); a.download = baseName(p); a.click(); }
     catch (e) { toast("Download failed: " + e); }
@@ -469,7 +482,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     m.onclick = e => { const d = e.target.closest("[data-i]"); if (d) { m.style.display = "none"; items[d.dataset.i][1](); } };
   }
   addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
-  $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
+  $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Download from Link\u2026", fromUrl], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
   $("addterm").onclick = addTerm;
   $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
   $("prev").onclick = () => {
@@ -498,7 +511,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   /* ---------- command palette / quick open ---------- */
   let palItems = [], palShown = [], palSel = 0;
   const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
-  const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Save", saveActive],
+  const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Download from Link", fromUrl], ["File: Save", saveActive],
     ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
     ["Terminal: New Terminal", addTerm], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
   function palDraw() {
