@@ -95,6 +95,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 #menu{position:fixed;display:none;background:#161b22;border:1px solid var(--bd);border-radius:6px;padding:4px;min-width:220px;z-index:30;box-shadow:0 8px 24px #000a}
 #menu div{padding:4px 12px;border-radius:4px;cursor:pointer}#menu div:hover{background:#1f6feb;color:#fff}
 @media(max-width:800px){#sidebar{width:220px}#termlist{display:none!important}}
+#palette{position:fixed;display:none;top:6px;left:50%;transform:translateX(-50%);width:min(600px,92vw);background:#161b22;border:1px solid var(--bd);border-radius:6px;padding:6px;z-index:40;box-shadow:0 8px 24px #000a}
+#palette input{width:100%;background:var(--bg);color:var(--fg);border:1px solid #1f6feb;border-radius:4px;padding:5px 8px;font:inherit;outline:none}
+#pallist{max-height:320px;overflow:auto;margin-top:4px}#pallist div{padding:3px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden}#pallist div.on{background:#1f6feb;color:#fff}
 </style>
 </head>
 <body>
@@ -141,9 +144,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
    </div>
   </div>
  </div>
- <div id="status"><span id="remote"><i class="codicon codicon-remote"></i>Codespaces: WebTerm</span><span id="st-vm">loading</span><span>Alpine Linux i686</span><span class="sp"></span><span id="st-pos"></span><span id="st-lang"></span></div>
+ <div id="status"><span id="remote"><i class="codicon codicon-remote"></i>Codespaces: WebTerm</span><span id="st-git"></span><span id="st-err"><i class="codicon codicon-error" style="font-size:13px;vertical-align:-2px"></i> 0 <i class="codicon codicon-warning" style="font-size:13px;vertical-align:-2px"></i> 0</span><span id="st-vm">loading</span><span>Alpine Linux i686</span><span class="sp"></span><span id="st-pos"></span><span id="st-enc"></span><span id="st-lang"></span></div>
 </div>
-<div id="toast"></div><div id="menu"></div>
+<div id="toast"></div><div id="menu"></div><div id="palette"><input id="palin" spellcheck="false"><div id="pallist"></div></div>
 <input type="file" id="picker" multiple hidden><input type="file" id="upfiles" multiple hidden>
 
 <script>
@@ -185,7 +188,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   }).then(ok => monacoOK = ok);
   if (monacoOK) {
     monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true, rules:[{token:"comment",foreground:"8b949e"},{token:"keyword",foreground:"ff7b72"},{token:"string",foreground:"a5d6ff"},{token:"number",foreground:"79c0ff"},{token:"type",foreground:"ffa657"}], colors:{"editor.background":"#0d1117", "minimap.background":"#0d1117", "editorLineNumber.foreground":"#6e7681"}});
-    editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:14, minimap:{enabled:true}, scrollBeyondLastLine:false, model:null});
+    editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:14, tabSize:2, detectIndentation:false, minimap:{enabled:true}, scrollBeyondLastLine:false, model:null});
     editor.onDidChangeCursorPosition(e => $("st-pos").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
   } else { toast("Monaco editor couldn't load - using a plain text box", 6000); }
 
@@ -408,6 +411,52 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     else if (k === "j") { e.preventDefault(); togglePanel(); }
     else if (e.key === "`") { e.preventDefault(); if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }
   }, true);
+
+  /* ---------- command palette / quick open ---------- */
+  let palItems = [], palShown = [], palSel = 0;
+  const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
+  const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Save", saveActive],
+    ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
+    ["Terminal: Clear", () => term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
+  function palDraw() {
+    const q = $("palin").value.replace(/^>/, "").trim().toLowerCase();
+    palShown = palItems.filter(x => x[0].toLowerCase().includes(q)).slice(0, 50); palSel = Math.max(0, Math.min(palSel, palShown.length - 1));
+    $("pallist").innerHTML = palShown.map((x, i) => '<div data-i="' + i + '"' + (i === palSel ? ' class="on"' : "") + '>' + esc(x[0]) + '</div>').join("") || "<div>No matching results</div>";
+    const on = $("pallist").querySelector(".on"); if (on) on.scrollIntoView({block:"nearest"});
+  }
+  function palette(cmds) {
+    palItems = cmds ? commands() : (ready ? allFiles().map(p => [p.slice(1), () => openFile(p)]) : []); palSel = 0;
+    $("palette").style.display = "block"; $("palin").value = cmds ? ">" : ""; $("palin").placeholder = cmds ? "" : "Search files by name"; $("palin").focus(); palDraw();
+  }
+  const palClose = () => $("palette").style.display = "none";
+  const palRun = i => { const x = palShown[i]; palClose(); if (x) x[1](); };
+  $("palin").oninput = () => { palSel = 0; palDraw(); };
+  $("palin").onblur = palClose;
+  $("palin").onkeydown = e => {
+    if (e.key === "Escape") palClose(); else if (e.key === "Enter") palRun(palSel);
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); palSel += e.key === "ArrowDown" ? 1 : -1; palDraw(); }
+  };
+  $("pallist").onmousedown = e => { e.preventDefault(); const d = e.target.closest("[data-i]"); if (d) palRun(+d.dataset.i); };
+  addEventListener("keydown", e => {
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    const cmds = e.key === "F1" || (mod && e.shiftKey && k === "p");
+    if (!cmds && !(mod && k === "p" && !$("term").contains(document.activeElement))) return;
+    e.preventDefault(); e.stopPropagation(); palette(cmds);
+  }, true);
+  document.querySelector('.ab[title="Manage"]').onclick = e => menu(e.currentTarget, [["Command Palette\u2026  (F1)", () => palette(true)], ["Go to File\u2026  (Ctrl+P)", () => palette(false)]]);
+  $("tabs").addEventListener("contextmenu", e => {
+    const tb = e.target.closest(".tab"); if (!tb) return; const t = tabs.find(x => x.id === tb.dataset.id); e.preventDefault();
+    const items = [["Close", () => closeTab(t)]];
+    if (t.path) items.push(["Reveal in Explorer", () => { for (let d = parentOf(t.path); d !== "/"; d = parentOf(d)) expanded.add(d); rootOpen = true; selected = t.path; if ($("sidebar").classList.contains("hide") || $("sbtitle").textContent !== "Explorer") document.querySelector('.ab[data-view="explorer"]').click(); renderTree(); }]);
+    menu(tb, items);
+  });
+  setInterval(async () => {
+    $("st-enc").textContent = active && active.path && !active.preview ? "Spaces: 2   UTF-8   LF" : "";
+    if (monacoOK) { const m = monaco.editor.getModelMarkers({}), n = v => m.filter(x => x.severity === v).length; $("st-err").lastChild.textContent = " " + n(4); $("st-err").childNodes[1].textContent = " " + n(8) + " "; }
+    if (!ready) return;
+    let b = ""; try { if (emu.fs9p.SearchPath("/.git/HEAD").id !== -1) { const h = dec.decode(await emu.read_file("/.git/HEAD")).trim(); b = h.startsWith("ref:") ? h.replace("ref: refs/heads/", "") : h.slice(0, 7); } } catch (e) {}
+    $("st-git").innerHTML = b ? '<i class="codicon codicon-git-branch" style="font-size:13px;vertical-align:-2px"></i> ' + esc(b) : "";
+  }, 2000);
 
   /* ---------- boot the Linux VM ---------- */
   openWelcome(); renderTree();
