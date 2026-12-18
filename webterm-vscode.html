@@ -596,7 +596,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
         if (tail.includes("WEBTERM_READY")) {
           ready = true; setStatus("running", true);
           restore().then(() => setInterval(autosave, 4000));
-          setTimeout(() => { emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; sed -i s/^https:/http:/ /etc/apk/repositories\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          setTimeout(() => { emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; sed -i s/^https:/http:/ /etc/apk/repositories; printf '#!/bin/sh\\necho \"ping: not available - a web page cannot send real pings. To test a site, try: wget http://example.com\"\\nexit 1\\n' > /usr/local/bin/ping; chmod +x /usr/local/bin/ping\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
           lastSig = ""; renderTree(); term.focus();
         } }
     });
