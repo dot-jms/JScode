@@ -98,6 +98,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 #palette{position:fixed;display:none;top:6px;left:50%;transform:translateX(-50%);width:min(600px,92vw);background:#161b22;border:1px solid var(--bd);border-radius:6px;padding:6px;z-index:40;box-shadow:0 8px 24px #000a}
 #palette input{width:100%;background:var(--bg);color:var(--fg);border:1px solid #1f6feb;border-radius:4px;padding:5px 8px;font:inherit;outline:none}
 #pallist{max-height:320px;overflow:auto;margin-top:4px}#pallist div{padding:3px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden}#pallist div.on{background:#1f6feb;color:#fff}
+.xt{position:absolute;inset:4px 0 0 14px}.tl{cursor:pointer}.tl .x{margin-left:auto;visibility:hidden}.tl:hover .x{visibility:visible}
+#q{margin:4px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font:inherit;width:calc(100% - 24px)}
+.hit{padding:2px 12px 2px 24px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.hit:hover{background:var(--hov)}.hitf{padding:4px 12px 0}
 </style>
 </head>
 <body>
@@ -137,8 +140,8 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     </div>
     <div id="pickbar"><span>The browser can't read the VM files next to this page.</span><button id="pick">Select VM files</button></div>
     <div id="pbody">
-     <div id="termwrap"><div id="term"></div></div>
-     <div id="termlist"><div class="tl on"><i class="codicon codicon-terminal"></i> bash</div></div>
+     <div id="termwrap"><div id="term" class="xt"></div></div>
+     <div id="termlist"></div>
      <div class="pplace" id="pplace"></div>
     </div>
    </div>
@@ -165,10 +168,31 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   const term = new Terminal({cursorBlink:true, fontSize:13, fontFamily:"Menlo,Consolas,'Courier New',monospace", theme:{background:"#010409", foreground:"#e6edf3", cursor:"#2f81f7", green:"#3fb950", blue:"#58a6ff", yellow:"#d29922", red:"#ff7b72"}});
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit); term.open($("term"));
-  const doFit = () => { try { fit.fit(); } catch (e) {} };
+  const terms = [{term, fit, el:$("term"), port:0, open:true}]; let cur = terms[0];
+  const doFit = () => { try { cur.fit.fit(); } catch (e) {} };
   doFit();
   let emu = null, ready = false;
-  const syncSize = () => { if (ready && emu) emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "\n"); };
+  const send = (t, str) => { if (ready && emu) emu.serial_send_bytes(t.port, new TextEncoder().encode(str)); };
+  const syncSize = () => send(cur, "stty cols " + cur.term.cols + " rows " + cur.term.rows + "\n");
+  for (let port = 1; port < 4; port++) {
+    const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
+    const t = new Terminal(term.options), f = new FitAddon.FitAddon(); t.loadAddon(f); t.onData(d => send({port}, d));
+    terms.push({term:t, fit:f, el, port, open:false});
+  }
+  const drawTerms = () => $("termlist").innerHTML = terms.filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-terminal"></i> bash' + (t.port ? " " + (t.port + 1) + '<span class="x codicon codicon-trash" title="Kill Terminal"></span>' : "") + '</div>').join("");
+  function pickTerm(t) {
+    cur = t; for (const x of terms) x.el.style.display = x === t ? "" : "none";
+    if (!t.term.element) t.term.open(t.el);
+    drawTerms(); doFit(); t.term.focus();
+  }
+  function addTerm() {
+    const t = terms.find(x => !x.open); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 4 terminals reached");
+    t.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click();
+    pickTerm(t); send(t, " stty cols " + t.term.cols + " rows " + t.term.rows + "; clear\n");
+  }
+  function killTerm(t) { send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
+  $("termlist").onclick = e => { const d = e.target.closest("[data-t]"); if (!d) return; const t = terms[d.dataset.t]; e.target.closest(".x") ? killTerm(t) : pickTerm(t); };
+  drawTerms();
   let rt; addEventListener("resize", () => { doFit(); clearTimeout(rt); rt = setTimeout(syncSize, 700); });
   const log = m => term.write("[boot] " + m + "\r\n");
 
@@ -254,7 +278,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below",
     "## Try it", "```", "echo 'print(\"hi from python\")' > hello.py", "python3 hello.py", "```",
     "## Shortcuts", "- `Ctrl+S` save", "- `Ctrl+B` sidebar", "- `Ctrl+J` panel", "- `Ctrl+Backtick` terminal",
-    "## Good to know", "The Explorer shows `/mnt`. Files are **not saved** after you close the tab, so download anything you want to keep."
+    "## Good to know", "The Explorer shows `/mnt`. Files there are saved in this browser every few seconds and come back after a reload. Download anything important, since clearing browser data erases them."
   ].join("\n");
 
   /* ---------- explorer / filesystem (v86 9p) ---------- */
@@ -278,16 +302,16 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
         const open = it.d && expanded.has(it.p);
         h += '<div class="row' + (it.p === selected ? " sel" : "") + '" data-p="' + esc(it.p) + '" data-d="' + (it.d ? 1 : 0) + '" style="padding-left:' + (4 + depth * 8) + 'px">' +
           (it.d ? '<i class="codicon codicon-chevron-' + (open ? "down" : "right") + '"></i>' : fileIcon(it.n)) +
-          '<span class="nm">' + esc(it.n) + '</span><span class="acts">' + (it.d ? "" : '<i class="ico codicon codicon-cloud-download" data-a="dl" title="Download"></i>') + '<i class="ico codicon codicon-trash" data-a="del" title="Delete"></i></span></div>';
+          '<span class="nm">' + esc(it.n) + '</span><span class="acts">' + (it.d ? "" : '<i class="ico codicon codicon-cloud-download" data-a="dl" title="Download"></i>') + '<i class="ico codicon codicon-edit" data-a="ren" title="Rename"></i><i class="ico codicon codicon-trash" data-a="del" title="Delete"></i></span></div>';
         if (open) walk(it.p, depth + 1);
       }
     };
     if (rootOpen) { walk("/", 0); if (!listDir("/").length) h += '<div class="msg">This folder is empty.<br>Create a file with the buttons above, upload one, or make files in the terminal.</div>'; }
     $("tree").innerHTML = h;
   }
-  const markTree = () => { if (active && active.path) selected = active.path; renderTree(); };
+  const markTree = () => { if (active && active.path) selected = active.path; if ($("sbtitle").textContent === "Explorer") renderTree(); };
   const sigOf = () => { const out = []; const w = d => { for (const it of listDir(d)) { out.push(it.p + (it.d ? "/" : "")); if (it.d && expanded.has(it.p)) w(it.p); } }; if (rootOpen) w("/"); return out.join("|"); };
-  setInterval(() => { if (!ready || document.hidden || $("sidebar").classList.contains("hide")) return; const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
+  setInterval(() => { if (!ready || document.hidden || $("sidebar").classList.contains("hide") || $("sbtitle").textContent !== "Explorer") return; const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
 
   async function openFile(p) {
     let t = tabs.find(x => x.path === p); if (t) { show(t); return; }
@@ -333,6 +357,65 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       lastSig = ""; renderTree();
     } catch (e) { toast("Delete failed: " + e); }
   }
+  async function renamePath(p) {
+    const n = (prompt("Rename to:", baseName(p)) || "").trim(); if (!n || n === baseName(p)) return;
+    const d = parentOf(p), to = join(d, n);
+    if (!validName(n) || emu.fs9p.SearchPath(to).id !== -1) return toast("Invalid name, or it already exists");
+    try {
+      const id = emu.fs9p.SearchPath(d).id; await emu.fs9p.Rename(id, baseName(p), id, n);
+      for (const t of tabs) if (t.path && (t.path === p || t.path.startsWith(p + "/"))) { t.path = to + t.path.slice(p.length); t.title = baseName(t.path); }
+      selected = to; lastSig = ""; renderTabs(); renderTree();
+    } catch (e) { toast("Rename failed: " + e); }
+  }
+
+  /* saved files: a copy of /mnt kept in this browser's IndexedDB */
+  let db = null, savedSig = "", saving = false;
+  const idb = (mode, fn) => new Promise((res, rej) => { const r = fn(db.transaction("fs", mode).objectStore("fs")); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  function snapshot() {
+    const out = [], walk = d => { for (const n of (emu.fs9p.read_dir(d) || [])) { const p = join(d, n), i = emu.fs9p.SearchPath(p); if (i.id === -1) continue; const x = emu.fs9p.inodes[i.id], type = x.mode & 0xF000; if (type === 0x4000) { out.push({p, dir:true, mode:x.mode}); walk(p); } else if (type === 0x8000 && n !== ".bash_history") out.push({p, mode:x.mode, size:x.size, m:x.mtime}); } };
+    walk("/"); return out;
+  }
+  const snapSig = l => JSON.stringify(l.map(f => [f.p, f.mode, f.size, f.m]));
+  async function restore() {
+    try {
+      db = await new Promise((res, rej) => { const r = indexedDB.open("webterm", 1); r.onupgradeneeded = () => r.result.createObjectStore("fs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      const list = await idb("readonly", s => s.get("mnt")) || [];
+      for (const f of list) {
+        if (f.dir) { if (emu.fs9p.SearchPath(f.p).id === -1) emu.fs9p.CreateDirectory(baseName(f.p), emu.fs9p.SearchPath(parentOf(f.p)).id); }
+        else await emu.create_file(f.p, f.data);
+        const i = emu.fs9p.SearchPath(f.p); if (i.id !== -1) emu.fs9p.inodes[i.id].mode = f.mode;
+      }
+      savedSig = snapSig(snapshot()); lastSig = ""; renderTree(); if (list.length) toast("Restored your saved files");
+    } catch (e) { db = null; toast("Couldn't restore saved files - autosave is off", 6000); }
+  }
+  async function autosave() {
+    if (!db || saving) return; saving = true;
+    try {
+      const list = snapshot(), sig = snapSig(list);
+      if (sig !== savedSig) {
+        if (list.reduce((a, f) => a + (f.size || 0), 0) > 5e7) toast("Over 50 MB of files - not autosaving");
+        else { for (const f of list) if (!f.dir) f.data = f.size ? (await emu.read_file(f.p)).slice() : new Uint8Array(0); await idb("readwrite", s => s.put(list, "mnt")); savedSig = sig; }
+      }
+    } catch (e) { toast("Autosave failed: " + e); }
+    saving = false;
+  }
+
+  function searchView() {
+    $("tree").innerHTML = '<input id="q" placeholder="Search (press Enter)" spellcheck="false"><div id="hits"></div>'; $("q").focus();
+    $("q").onkeydown = async e => {
+      if (e.key !== "Enter" || !ready) return; const q = $("q").value.toLowerCase(); if (!q) return;
+      let h = "", n = 0;
+      for (const p of allFiles()) {
+        if (n >= 200) break; let d; try { d = await emu.read_file(p); } catch (x) { continue; }
+        if (d.length > 5e5 || d.subarray(0, 4000).includes(0)) continue;
+        const found = dec.decode(d).split("\n").map((l, i) => [i + 1, l]).filter(x => x[1].toLowerCase().includes(q)).slice(0, 200 - n);
+        if (found.length) { n += found.length; h += '<div class="hitf">' + esc(p.slice(1)) + '</div>' + found.map(x => '<div class="hit" data-f="' + esc(p) + '" data-l="' + x[0] + '">' + x[0] + ": " + esc(x[1].trim().slice(0, 120)) + '</div>').join(""); }
+      }
+      $("hits").innerHTML = h || '<div class="msg">No results found.</div>';
+    };
+  }
+  $("tree").addEventListener("click", async e => { const d = e.target.closest(".hit"); if (!d) return; await openFile(d.dataset.f); if (monacoOK && active && active.path === d.dataset.f) { editor.revealLineInCenter(+d.dataset.l); editor.setPosition({lineNumber:+d.dataset.l, column:1}); } });
+
   async function download(p) {
     try { const d = await emu.read_file(p); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([d])); a.download = baseName(p); a.click(); }
     catch (e) { toast("Download failed: " + e); }
@@ -342,7 +425,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     if (act) {
       e.stopPropagation(); const a = act.dataset.a;
       if (a === "newfile") newFile(); else if (a === "newfolder") newFolder(); else if (a === "refresh") { lastSig = ""; renderTree(); }
-      else if (a === "upload") $("upfiles").click(); else if (a === "dl") download(row.dataset.p); else if (a === "del") deletePath(row.dataset.p);
+      else if (a === "upload") $("upfiles").click(); else if (a === "dl") download(row.dataset.p); else if (a === "del") deletePath(row.dataset.p); else if (a === "ren") renamePath(row.dataset.p);
       return;
     }
     if (e.target.closest("[data-root]")) { rootOpen = !rootOpen; selected = "/"; renderTree(); return; }
@@ -364,7 +447,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       sb.classList.remove("hide"); document.querySelectorAll(".ab[data-view]").forEach(x => x.classList.toggle("on", x === b));
       $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Run and Debug", ext:"Extensions"}[v];
       document.querySelectorAll(".fold,.foldb").forEach(x => x.style.display = v === "explorer" ? "" : "none");
-      if (v === "explorer") renderTree(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : v === "run" ? "Run code from the terminal, e.g. <code>python3 file.py</code>." : "Not available in WebTerm yet.") + '</div>';
+      if (v === "explorer") renderTree(); else if (v === "search") searchView(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : v === "run" ? "Run code from the terminal, e.g. <code>python3 file.py</code>." : "Not available in WebTerm yet.") + '</div>';
     }
     setTimeout(() => { doFit(); editor && editor.layout(); }, 0);
   });
@@ -374,10 +457,10 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     $("termwrap").style.display = isT ? "" : "none"; $("termlist").style.display = isT ? "" : "none";
     $("pplace").style.display = isT ? "none" : "block";
     if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
-    else { doFit(); term.focus(); }
+    else { doFit(); cur.term.focus(); }
   }
   document.querySelectorAll(".pt").forEach(x => x.onclick = () => showPanelTab(x.dataset.p));
-  const togglePanel = () => { $("panel").classList.toggle("hide"); $("vsplit").classList.toggle("hide"); setTimeout(() => { doFit(); editor && editor.layout(); if (!$("panel").classList.contains("hide")) term.focus(); }, 0); };
+  const togglePanel = () => { $("panel").classList.toggle("hide"); $("vsplit").classList.toggle("hide"); setTimeout(() => { doFit(); editor && editor.layout(); if (!$("panel").classList.contains("hide")) cur.term.focus(); }, 0); };
   $("closep").onclick = togglePanel;
   function menu(el, items) {
     const m = $("menu"); m.innerHTML = items.map((x, i) => '<div data-i="' + i + '">' + esc(x[0]) + '</div>').join("");
@@ -387,8 +470,8 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   }
   addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
   $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
-  $("addterm").onclick = () => toast("WebTerm has one terminal for now");
-  $("termmore").onclick = () => menu($("termmore"), [["Clear Terminal", () => { term.clear(); if (ready) emu.serial0_send("\n"); term.focus(); }]]);
+  $("addterm").onclick = addTerm;
+  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
   $("prev").onclick = () => {
     if (!active || active.welcome || !/\.md$/i.test(active.title)) return toast("Open a .md file to preview it");
     if (!active.preview) active.text = curText(active);
@@ -417,7 +500,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
   const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Save", saveActive],
     ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
-    ["Terminal: Clear", () => term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
+    ["Terminal: New Terminal", addTerm], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
   function palDraw() {
     const q = $("palin").value.replace(/^>/, "").trim().toLowerCase();
     palShown = palItems.filter(x => x[0].toLowerCase().includes(q)).slice(0, 50); palSel = Math.max(0, Math.min(palSel, palShown.length - 1));
@@ -440,7 +523,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   addEventListener("keydown", e => {
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     const cmds = e.key === "F1" || (mod && e.shiftKey && k === "p");
-    if (!cmds && !(mod && k === "p" && !$("term").contains(document.activeElement))) return;
+    if (!cmds && !(mod && k === "p" && !$("termwrap").contains(document.activeElement))) return;
     e.preventDefault(); e.stopPropagation(); palette(cmds);
   }, true);
   document.querySelector('.ab[title="Manage"]').onclick = e => menu(e.currentTarget, [["Command Palette\u2026  (F1)", () => palette(true)], ["Go to File\u2026  (Ctrl+P)", () => palette(false)]]);
@@ -491,7 +574,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024,
       bios:{buffer:bufs.bios}, vga_bios:{buffer:bufs.vga}, bzimage:{buffer:bufs.kernel}, initrd:{buffer:bufs.initrd},
       filesystem:{}, cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi",
-      autostart:true, disable_keyboard:true, disable_mouse:true
+      autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true
     });
     let tail = "";
     emu.add_listener("serial0-output-byte", b => {
@@ -499,11 +582,13 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       if (!ready) { tail = (tail + String.fromCharCode(b)).slice(-20);
         if (tail.includes("WEBTERM_READY")) {
           ready = true; setStatus("running", true);
-          setTimeout(() => { emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          restore().then(() => setInterval(autosave, 4000));
+          setTimeout(() => { emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
           lastSig = ""; renderTree(); term.focus();
         } }
     });
     term.onData(d => emu.serial0_send(d));
+    for (const t of terms.slice(1)) emu.add_listener("serial" + t.port + "-output-byte", b => t.term.write(new Uint8Array([b])));
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>

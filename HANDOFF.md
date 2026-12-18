@@ -4,5 +4,6 @@
 **UI:** activity bar, Explorer (lists /mnt via emu.fs9p.read_dir, polls 1.5s), Monaco tabs (CDN, textarea fallback), bottom panel w/ xterm.js on serial0, status bar. Ctrl+S/B/J/` shortcuts.
 **FS API (verified):** emu.create_file(path,u8) overwrites; emu.read_file; fs9p.read_dir/SearchPath/IsDirectory/CreateDirectory(name,parentId)/Unlink(parentId,name). RecursiveDelete does not work - delete is a manual recursive Unlink.
 **Loading:** fetch() of sibling files, falling back to a "Select VM files" picker (Chrome blocks file:// fetch).
-**Not done / ideas:** persistence across reloads (IndexedDB snapshot of /mnt), rename, search-in-files, multiple terminals, gcc/network.
+**Added:** up to 4 terminals (serial0-3), rename, search-in-files, autosave of /mnt to IndexedDB (50 MB cap).
+**Not done / ideas:** extensions, gcc/network.
 **Usage rules:** user is on free tier - small edits, few tool calls; deliver zip + the html separately.
