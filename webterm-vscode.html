@@ -587,7 +587,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024,
       bios:{buffer:bufs.bios}, vga_bios:{buffer:bufs.vga}, bzimage:{buffer:bufs.kernel}, initrd:{buffer:bufs.initrd},
       filesystem:{}, cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi",
-      autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true
+      net_device:{type:"virtio", relay_url:"fetch"}, autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true
     });
     let tail = "";
     emu.add_listener("serial0-output-byte", b => {
@@ -596,7 +596,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
         if (tail.includes("WEBTERM_READY")) {
           ready = true; setStatus("running", true);
           restore().then(() => setInterval(autosave, 4000));
-          setTimeout(() => { emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          setTimeout(() => { emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; sed -i s/^https:/http:/ /etc/apk/repositories\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
           lastSig = ""; renderTree(); term.focus();
         } }
     });
