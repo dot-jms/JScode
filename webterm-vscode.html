@@ -533,6 +533,26 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     $("tree").querySelectorAll("a[data-c]").forEach(a => a.onclick = e => { e.preventDefault(); navigator.clipboard && navigator.clipboard.writeText(url(a.dataset.c)).then(() => toast("Copied")); });
     $("tree").querySelectorAll("a[data-x]").forEach(a => a.onclick = e => { e.preventDefault(); ports = ports.filter(p => p !== +a.dataset.x); savePorts(); portsView(); });
   }
+  // Auto-forward: when a terminal prints a server start-up line ("Serving HTTP on :: port 8000", "Local: http://localhost:5173")
+  const apBuf = {};
+  function autoPort(k, b) {
+    if (b !== 10) { if (b >= 32) apBuf[k] = ((apBuf[k] || "") + String.fromCharCode(b)).slice(-300); return; }
+    const line = apBuf[k] || ""; apBuf[k] = "";
+    if (!/serving|listening|running|started|local:|available on|ready on/i.test(line)) return;
+    const m = line.match(/(?:port\s+|:)(\d{2,5})(?!\d)/); if (!m) return;
+    const n = +m[1]; if (n === 80 || (n >= 1024 && n < 65536)) addPort(n);
+  }
+  function addPort(n) {
+    if (ports.includes(n)) return;
+    ports.push(n); savePorts(); toast("Port " + n + " forwarded - open it from the Ports panel", 5000);
+    if (portsOpen) portsView(); if (panelOnPorts()) portsPanel();
+  }
+  const panelOnPorts = () => { const t = document.querySelector(".pt.on"); return !!t && t.dataset.p === "ports"; };
+  function portsPanel() {      // bottom "Ports" tab: same list, with Open links
+    const el = $("pplace"), url = p => new URL("__vm/" + p + "/", location.href).href;
+    el.innerHTML = ports.length ? ports.map(p => '<div style="padding:3px 0">localhost:' + p + ' &nbsp; <a href="#" data-o="' + p + '">Open</a></div>').join("") : "No forwarded ports. Start a server in the terminal and it appears here.";
+    el.querySelectorAll("a[data-o]").forEach(a => a.onclick = e => { e.preventDefault(); if (swState !== "on") return toast("Port helper is not running (see the Ports sidebar)"); window.open(url(a.dataset.o), "_blank"); });
+  }
   /* VMPORTS-END */
   /* ---------- activity bar, panel tabs, resizing, shortcuts ---------- */
   document.querySelectorAll(".ab[data-view]").forEach(b => b.onclick = () => {
@@ -552,7 +572,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     const isT = p === "terminal";
     $("termwrap").style.display = isT ? "" : "none"; $("termlist").style.display = isT ? "" : "none";
     $("pplace").style.display = isT ? "none" : "block";
-    if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
+    if (p === "ports") portsPanel(); else if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
     else { doFit(); cur.term.focus(); }
   }
   document.querySelectorAll(".pt").forEach(x => x.onclick = () => showPanelTab(x.dataset.p));
@@ -691,7 +711,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     });
     let tail = "";
     emu.add_listener("serial0-output-byte", b => {
-      term.write(new Uint8Array([b]));
+      term.write(new Uint8Array([b])); autoPort(0, b);
       if (!ready) { tail = (tail + String.fromCharCode(b)).slice(-20);
         if (tail.includes("WEBTERM_READY")) {
           ready = true; setStatus("running", true);
@@ -704,7 +724,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
         } }
     });
     term.onData(d => emu.serial0_send(d));
-    for (const t of terms.slice(1)) emu.add_listener("serial" + t.port + "-output-byte", b => t.term.write(new Uint8Array([b])));
+    for (const t of terms.slice(1)) emu.add_listener("serial" + t.port + "-output-byte", b => { t.term.write(new Uint8Array([b])); autoPort(t.port, b); });
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>
