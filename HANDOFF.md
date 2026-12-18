@@ -5,6 +5,6 @@
 **FS API (verified):** emu.create_file(path,u8) overwrites; emu.read_file; fs9p.read_dir/SearchPath/IsDirectory/CreateDirectory(name,parentId)/Unlink(parentId,name). RecursiveDelete does not work - delete is a manual recursive Unlink.
 **Loading:** fetch() of sibling files, falling back to a "Select VM files" picker (Chrome blocks file:// fetch).
 **Added:** up to 4 terminals (serial0-3), rename, search-in-files, autosave of /mnt to IndexedDB (50 MB cap).
-**Network:** virtio_net + v86 "fetch" backend (HTTP only, CORS sites only, ping is replaced by a "not available" script because v86 fakes replies).
+**Network:** virtio_net + Wisp relay (default wisps://wisp.mercurywork.shop/, TCP only), falls back to v86 "fetch" (HTTP, CORS only). Override with localStorage.relay. Kernel lacks AF_PACKET, so no DHCP / wsproxy relays. ping is stubbed.
 **Not done / ideas:** extensions, gcc.
 **Usage rules:** user is on free tier - small edits, few tool calls; deliver zip + the html separately.
