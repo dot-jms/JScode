@@ -8,3 +8,4 @@
 **Network:** virtio_net + Wisp relay (default wisps://wisp.mercurywork.shop/, TCP only), falls back to v86 "fetch" (HTTP, CORS only). Override with localStorage.relay. Kernel lacks AF_PACKET, so no DHCP / wsproxy relays. ping is stubbed.
 **Not done / ideas:** extensions, gcc.
 **Usage rules:** user is on free tier - small edits, few tool calls; deliver zip + the html separately.
+**Ports (like Codespaces forwarding):** sidebar "Ports" view (activity bar, old Run slot). vm-sw.js (service worker) maps <app folder>/__vm/<port>/... to the page, which opens a real TCP connection into the VM via network_adapter.connect(port) and speaks HTTP/1.1. Needs the app served over http(s) (GitHub Pages / localhost), not file://. libv86.js is patched: one line adds $b.prototype.connect (Wisp adapter) next to the fetch one. Limits: no WebSockets, no Set-Cookie, HTTP only. Tested headless (VM + nc server): pages, absolute/relative assets, links, 404, refused.

@@ -111,7 +111,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
    <div class="ab on" data-view="explorer" title="Explorer (Ctrl+B)"><i class="codicon codicon-files"></i></div>
    <div class="ab" data-view="search" title="Search"><i class="codicon codicon-search"></i></div>
    <div class="ab" data-view="scm" title="Source Control"><i class="codicon codicon-source-control"></i></div>
-   <div class="ab" data-view="run" title="Run and Debug"><i class="codicon codicon-debug-alt"></i></div>
+   <div class="ab" data-view="run" title="Ports"><i class="codicon codicon-broadcast"></i></div>
    <div class="ab" data-view="ext" title="Extensions"><i class="codicon codicon-extensions"></i></div>
    <div class="sp"></div>
    <div class="ab" title="Accounts"><i class="codicon codicon-account"></i></div>
@@ -452,15 +452,98 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     toast("Uploaded " + e.target.files.length + " file(s) to " + d); e.target.value = ""; lastSig = ""; renderTree();
   };
 
+  /* VMPORTS-BEGIN */
+  // ---------- Ports: real TCP connections from the page into the VM (like Codespaces port forwarding) ----------
+  const vmDec = new TextDecoder(), vmEnc = new TextEncoder();
+  function vmParse(buf) {                        // -> {status, statusText, headers, body, complete} or null if the head isn't in yet
+    let he = -1; for (let i = 3; i < buf.length; i++) if (buf[i] === 10 && buf[i-1] === 13 && buf[i-2] === 10 && buf[i-3] === 13) { he = i + 1; break; }
+    if (he < 0) return null;
+    const lines = vmDec.decode(buf.subarray(0, he - 4)).split("\r\n"), m = lines[0].match(/^HTTP\/1\.\d (\d+) ?(.*)$/);
+    if (!m) return { bad: true };
+    const headers = lines.slice(1).map(l => { const i = l.indexOf(":"); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(h => h[0]);
+    const get = k => (headers.find(h => h[0].toLowerCase() === k) || [])[1];
+    const rest = buf.subarray(he), r = { status: +m[1], statusText: m[2], headers };
+    if (r.status < 200 && r.status !== 101) { const n = vmParse(rest); return n; }   // skip 100 Continue
+    if (/chunked/i.test(get("transfer-encoding") || "")) {
+      const out = []; let p = 0;
+      for (;;) {
+        let e = -1; for (let i = p; i + 1 < rest.length; i++) if (rest[i] === 13 && rest[i+1] === 10) { e = i; break; }
+        if (e < 0) return { ...r, body: new Uint8Array(0), complete: false, partial: concat(out) };
+        const n = parseInt(vmDec.decode(rest.subarray(p, e)).split(";")[0], 16);
+        if (n === 0) return { ...r, body: concat(out), complete: true };
+        if (e + 2 + n > rest.length) return { ...r, body: new Uint8Array(0), complete: false, partial: concat(out) };
+        out.push(rest.subarray(e + 2, e + 2 + n)); p = e + 2 + n + 2;
+      }
+    }
+    const cl = get("content-length");
+    return { ...r, body: rest, complete: cl !== undefined ? rest.length >= +cl : r.status === 204 || r.status === 304 };
+  }
+  function concat(parts) { const o = new Uint8Array(parts.reduce((a, b) => a + b.length, 0)); let p = 0; for (const b of parts) { o.set(b, p); p += b.length; } return o; }
+  function vmHttp(port, { method = "GET", path = "/", headers = [], body = null }) {
+    return new Promise((resolve, reject) => {
+      const na = emu && emu.network_adapter;
+      if (!ready || !na || !na.connect) return reject(new Error("the VM network is not ready yet"));
+      let c; try { c = na.connect(port); } catch (e) { return reject(e); }
+      const parts = []; let done = false, connected = false, timer;
+      const finish = (err, res) => { if (done) return; done = true; clearTimeout(timer); try { c.close(); } catch (e) {} err ? reject(err) : resolve(res); };
+      const bump = () => { clearTimeout(timer); timer = setTimeout(() => finish(new Error("timed out (port " + port + ")")), 30000); }; bump();
+      const check = (closed) => {
+        const r = vmParse(concat(parts));
+        if (r && r.bad) return finish(new Error("port " + port + " did not answer with HTTP"));
+        if (r && (r.complete || closed)) return finish(null, { ...r, body: r.complete ? r.body : r.partial || r.body });
+        if (closed) finish(new Error(connected ? "port " + port + " closed the connection without a reply" : "connection refused - nothing is listening on port " + port + " in the VM"));
+      };
+      c.on("connect", () => {
+        connected = true;
+        const skip = /^(host|connection|accept-encoding|content-length|transfer-encoding|upgrade)$/i;
+        let h = method + " " + path + " HTTP/1.1\r\nHost: localhost:" + port + "\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
+        for (const [k, v] of headers) if (!skip.test(k)) h += k + ": " + v + "\r\n";
+        if (body && body.byteLength) h += "Content-Length: " + body.byteLength + "\r\n";
+        c.write(vmEnc.encode(h + "\r\n")); if (body && body.byteLength) c.write(new Uint8Array(body));
+      });
+      c.on("data", d => { parts.push(new Uint8Array(d)); bump(); check(false); });
+      c.on("close", () => check(true));
+    });
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", async ev => {
+      if (!ev.data || ev.data.type !== "vmreq") return;
+      const out = ev.ports[0], q = ev.data;
+      try { const r = await vmHttp(q.port, q); out.postMessage({ status: r.status, statusText: r.statusText, headers: r.headers, body: r.body }); }
+      catch (e) { out.postMessage({ error: String(e && e.message || e) }); }
+    });
+  }
+  let swState = "off";
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol))
+    navigator.serviceWorker.register("vm-sw.js").then(() => navigator.serviceWorker.ready).then(() => { swState = "on"; if (portsOpen) portsView(); }).catch(() => { swState = "failed"; });
+  let portsOpen = false, ports = []; try { ports = JSON.parse(localStorage.getItem("ports") || "[]"); } catch (e) {}
+  const savePorts = () => { try { localStorage.setItem("ports", JSON.stringify(ports)); } catch (e) {} };
+  function portsView() {
+    portsOpen = true;
+    const note = swState === "on" ? "" : '<div class="msg" style="color:#e2b340">' + (location.protocol === "file:"
+      ? "Ports need this page to be served over http(s) - browsers block the helper when it is opened as a file. Host the folder on GitHub Pages (or run any static server on your computer) and open it from there."
+      : swState === "failed" ? "The port helper could not start in this browser." : "Starting the port helper...") + "</div>";
+    $("tree").innerHTML = note + '<div class="msg" style="padding-bottom:4px">Start a server in the VM (e.g. <code>python3 -m http.server 8000</code>), then forward its port.</div>' +
+      '<div style="display:flex;gap:6px;padding:4px 20px"><input id="pnum" type="number" min="1" max="65535" placeholder="Port" style="flex:1;min-width:0;background:var(--bg2,#3c3c3c);color:inherit;border:1px solid var(--bd);border-radius:3px;padding:4px"><button id="padd">Forward</button></div>' +
+      ports.map(p => '<div class="row" style="padding-left:20px"><span style="flex:1">localhost:' + p + '</span><a href="#" data-o="' + p + '" title="Open in browser tab">Open</a> &nbsp; <a href="#" data-c="' + p + '" title="Copy address">Copy</a> &nbsp; <a href="#" data-x="' + p + '" title="Stop forwarding">&#10005;</a></div>').join("");
+    const url = p => new URL("__vm/" + p + "/", location.href).href;
+    $("padd").onclick = () => { const n = +$("pnum").value; if (n > 0 && n < 65536 && !ports.includes(n)) { ports.push(n); savePorts(); } portsView(); };
+    $("pnum").onkeydown = e => { if (e.key === "Enter") $("padd").click(); };
+    $("tree").querySelectorAll("a[data-o]").forEach(a => a.onclick = e => { e.preventDefault(); if (swState !== "on") return toast("Port helper is not running (see note above)"); window.open(url(a.dataset.o), "_blank"); });
+    $("tree").querySelectorAll("a[data-c]").forEach(a => a.onclick = e => { e.preventDefault(); navigator.clipboard && navigator.clipboard.writeText(url(a.dataset.c)).then(() => toast("Copied")); });
+    $("tree").querySelectorAll("a[data-x]").forEach(a => a.onclick = e => { e.preventDefault(); ports = ports.filter(p => p !== +a.dataset.x); savePorts(); portsView(); });
+  }
+  /* VMPORTS-END */
   /* ---------- activity bar, panel tabs, resizing, shortcuts ---------- */
   document.querySelectorAll(".ab[data-view]").forEach(b => b.onclick = () => {
     const v = b.dataset.view, sb = $("sidebar");
     if (b.classList.contains("on") && !sb.classList.contains("hide")) { sb.classList.add("hide"); b.classList.remove("on"); }
     else {
       sb.classList.remove("hide"); document.querySelectorAll(".ab[data-view]").forEach(x => x.classList.toggle("on", x === b));
-      $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Run and Debug", ext:"Extensions"}[v];
+      $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Ports", ext:"Extensions"}[v];
       document.querySelectorAll(".fold,.foldb").forEach(x => x.style.display = v === "explorer" ? "" : "none");
-      if (v === "explorer") renderTree(); else if (v === "search") searchView(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : v === "run" ? "Run code from the terminal, e.g. <code>python3 file.py</code>." : "Not available in WebTerm yet.") + '</div>';
+      portsOpen = v === "run";
+      if (v === "explorer") renderTree(); else if (v === "search") searchView(); else if (v === "run") portsView(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : "Not available in WebTerm yet.") + '</div>';
     }
     setTimeout(() => { doFit(); editor && editor.layout(); }, 0);
   });
