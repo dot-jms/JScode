@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebTerm</title>
+<title>WebTerm [Codespaces]</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@vscode/codicons@0.0.36/dist/codicon.css">
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
@@ -66,12 +66,42 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 #status{height:22px;background:var(--side);border-top:1px solid var(--bd);display:flex;align-items:center;padding:0 10px;gap:16px;font-size:12px;color:var(--dim);flex:none}
 #status .sp{flex:1}#status .ok{color:#89d185}
 #toast{position:fixed;right:16px;bottom:34px;background:#252526;border:1px solid #454545;padding:8px 14px;border-radius:4px;display:none;z-index:20}
+
+/* ---- GitHub Codespaces (GitHub Dark) skin ---- */
+:root{--bg:#0d1117;--side:#010409;--act:#0d1117;--bd:#30363d;--fg:#e6edf3;--dim:#7d8590;--acc:#f78166;--hov:#161b22;--sel:#21262d;--tab:#010409}
+#activity{width:49px}.ab{width:48px}.ab.on::before{top:0;bottom:0}
+#burger{height:35px}#burger .codicon{font-size:18px}
+#sidebar{width:300px}.sbh{color:var(--fg)}
+#tree{min-height:0}.rootrow{padding-left:4px}
+.row .codicon-chevron-right,.row .codicon-chevron-down{color:var(--fg)}
+.fi{width:16px;flex:none;text-align:center;font:700 10px system-ui,sans-serif}
+.fold{border-top:1px solid var(--bd);height:22px;display:flex;align-items:center;gap:2px;padding:0 4px;font-size:11px;font-weight:700;cursor:pointer;flex:none}
+.foldb{display:none;padding:6px 22px;color:var(--dim);border:0}.fold.open+.foldb{display:block}
+#tabbar{display:flex;background:var(--tab);border-bottom:1px solid var(--bd);flex:none}
+#tabs{flex:1;border:0;min-width:0}.tab.on{color:var(--fg)}.tab.on::before{height:2px}
+#eact{display:flex;align-items:center;gap:8px;padding:0 10px}
+#welcome{padding:26px max(26px,8%);font-size:14px;line-height:1.6;background:var(--bg)}
+#welcome h1{font-size:28px;font-weight:600;border-bottom:1px solid var(--bd);padding-bottom:8px;margin:0 0 16px}
+#welcome h2{font-size:21px;font-weight:600;color:var(--fg);margin:22px 0 10px}
+#welcome h3{font-size:17px}#welcome a{color:#4493f8;display:inline}
+#welcome code{background:#1f242c;border-radius:4px;padding:1px 5px;font-family:Menlo,Consolas,monospace}
+#welcome pre{background:#161b22;padding:12px;border-radius:6px;overflow:auto}#welcome pre code{background:none;padding:0}
+#ptabs{padding-left:20px}.pt.on{color:var(--fg)}
+#termlist{width:120px}.tl.on{background:var(--sel)}
+.badge{background:#1f6feb}button{background:#238636}
+#status{background:var(--act);padding-left:0;height:23px}
+#remote{background:#238636;color:#fff;height:100%;display:flex;align-items:center;gap:6px;padding:0 10px}#remote .codicon{font-size:14px}
+#status .ok{color:#3fb950}
+#menu{position:fixed;display:none;background:#161b22;border:1px solid var(--bd);border-radius:6px;padding:4px;min-width:220px;z-index:30;box-shadow:0 8px 24px #000a}
+#menu div{padding:4px 12px;border-radius:4px;cursor:pointer}#menu div:hover{background:#1f6feb;color:#fff}
+@media(max-width:800px){#sidebar{width:220px}#termlist{display:none!important}}
 </style>
 </head>
 <body>
 <div id="app">
  <div id="main">
   <div id="activity">
+   <div class="ab" id="burger" title="Menu"><i class="codicon codicon-menu"></i></div>
    <div class="ab on" data-view="explorer" title="Explorer (Ctrl+B)"><i class="codicon codicon-files"></i></div>
    <div class="ab" data-view="search" title="Search"><i class="codicon codicon-search"></i></div>
    <div class="ab" data-view="scm" title="Source Control"><i class="codicon codicon-source-control"></i></div>
@@ -83,10 +113,12 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   </div>
   <div id="sidebar">
    <div class="sbh"><span id="sbtitle">Explorer</span><span class="sp"></span><span class="ico" title="More"><i class="codicon codicon-ellipsis"></i></span></div>
-   <div id="tree"></div>
+   <div id="tree" style="flex:1"></div>
+   <div class="fold"><i class="codicon codicon-chevron-right"></i>OUTLINE</div><div class="foldb">No symbols found.</div>
+   <div class="fold"><i class="codicon codicon-chevron-right"></i>TIMELINE</div><div class="foldb">No timeline information.</div>
   </div>
   <div id="editorcol">
-   <div id="tabs"></div>
+   <div id="tabbar"><div id="tabs"></div><div id="eact"><span class="ico" id="prev" title="Toggle Markdown preview"><i class="codicon codicon-open-preview"></i></span><span class="ico" id="dlcur" title="Download file"><i class="codicon codicon-cloud-download"></i></span></div></div>
    <div id="editorarea"><div id="monaco"></div><textarea id="fallback" spellcheck="false"></textarea><div id="welcome"></div></div>
    <div id="vsplit"></div>
    <div id="panel">
@@ -95,7 +127,8 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
      <div class="pt" data-p="debug">Debug Console</div><div class="pt on" data-p="terminal">Terminal</div>
      <div class="pt" data-p="ports">Ports</div>
      <span class="sp"></span>
-     <span class="ico" id="newterm" title="Clear terminal"><i class="codicon codicon-trash"></i></span>
+     <span class="ico" id="addterm" title="New Terminal"><i class="codicon codicon-add"></i></span>
+     <span class="ico" id="termmore" title="More"><i class="codicon codicon-ellipsis"></i></span>
      <span class="ico" id="maxp" title="Maximize panel"><i class="codicon codicon-chevron-up"></i></span>
      <span class="ico" id="closep" title="Close panel (Ctrl+J)"><i class="codicon codicon-close"></i></span>
     </div>
@@ -108,9 +141,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
    </div>
   </div>
  </div>
- <div id="status"><span id="st-vm">loading</span><span>Alpine Linux i686</span><span class="sp"></span><span id="st-pos"></span><span id="st-lang"></span></div>
+ <div id="status"><span id="remote"><i class="codicon codicon-remote"></i>Codespaces: WebTerm</span><span id="st-vm">loading</span><span>Alpine Linux i686</span><span class="sp"></span><span id="st-pos"></span><span id="st-lang"></span></div>
 </div>
-<div id="toast"></div>
+<div id="toast"></div><div id="menu"></div>
 <input type="file" id="picker" multiple hidden><input type="file" id="upfiles" multiple hidden>
 
 <script>
@@ -126,7 +159,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 
   /* ---------- terminal ---------- */
   if (typeof Terminal === "undefined") { document.body.insertAdjacentHTML("afterbegin", "<pre style='color:#f66;padding:10px;position:absolute;z-index:99'>xterm.js failed to load (CDN blocked?).</pre>"); return; }
-  const term = new Terminal({cursorBlink:true, fontSize:14, fontFamily:"Menlo,Consolas,'Courier New',monospace", theme:{background:"#181818", foreground:"#cccccc"}});
+  const term = new Terminal({cursorBlink:true, fontSize:13, fontFamily:"Menlo,Consolas,'Courier New',monospace", theme:{background:"#010409", foreground:"#e6edf3", cursor:"#2f81f7", green:"#3fb950", blue:"#58a6ff", yellow:"#d29922", red:"#ff7b72"}});
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit); term.open($("term"));
   const doFit = () => { try { fit.fit(); } catch (e) {} };
@@ -151,30 +184,51 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     s.onerror = () => res(false); document.head.appendChild(s);
   }).then(ok => monacoOK = ok);
   if (monacoOK) {
-    monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true, rules:[], colors:{"editor.background":"#1f1f1f", "minimap.background":"#1f1f1f"}});
+    monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true, rules:[{token:"comment",foreground:"8b949e"},{token:"keyword",foreground:"ff7b72"},{token:"string",foreground:"a5d6ff"},{token:"number",foreground:"79c0ff"},{token:"type",foreground:"ffa657"}], colors:{"editor.background":"#0d1117", "minimap.background":"#0d1117", "editorLineNumber.foreground":"#6e7681"}});
     editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:14, minimap:{enabled:true}, scrollBeyondLastLine:false, model:null});
     editor.onDidChangeCursorPosition(e => $("st-pos").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
   } else { toast("Monaco editor couldn't load - using a plain text box", 6000); }
+
+  const fileIcon = n => {
+    const x = n.toLowerCase().split(".").pop();
+    const m = {ts:["TS","#519aba"],tsx:["TS","#519aba"],js:["JS","#cbcb41"],jsx:["JS","#cbcb41"],json:["{ }","#cbcb41"],md:["\u24d8","#519aba"],py:["PY","#519aba"],sh:["$","#8dc149"],env:["$","#8dc149"],yml:["!","#a074c4"],yaml:["!","#a074c4"],html:["<>","#e37933"],css:["#","#519aba"],c:["C","#519aba"],h:["H","#a074c4"]}[x] || ["\u2261","#7d8590"];
+    return '<span class="fi" style="color:' + m[1] + '">' + esc(m[0]) + '</span>';
+  };
+  const mdHtml = src => {
+    const inl = t => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    let h = "", list = false, code = false;
+    for (const l of src.split(/\r?\n/)) {
+      if (l.startsWith("```")) { if (list) { h += "</ul>"; list = false; } h += code ? "</code></pre>" : "<pre><code>"; code = !code; continue; }
+      if (code) { h += esc(l) + "\n"; continue; }
+      const li = l.match(/^\s*[-*+] (.*)/), hd = l.match(/^(#{1,3}) (.*)/);
+      if (li) { if (!list) { h += "<ul>"; list = true; } h += "<li>" + inl(li[1]) + "</li>"; continue; }
+      if (list) { h += "</ul>"; list = false; }
+      if (hd) h += "<h" + hd[1].length + ">" + inl(hd[2]) + "</h" + hd[1].length + ">"; else if (l.trim()) h += "<p>" + inl(l) + "</p>";
+    }
+    return h + (list ? "</ul>" : "") + (code ? "</code></pre>" : "");
+  };
 
   /* ---------- tabs ---------- */
   const tabs = []; let active = null;
   const baseName = p => p.split("/").pop();
   function renderTabs() {
-    $("tabs").innerHTML = tabs.map(t => '<div class="tab' + (t === active ? " on" : "") + '" data-id="' + t.id + '"><i class="codicon codicon-' + (t.welcome ? "info" : "file") + '"></i><span>' + esc(t.title) + '</span>' +
+    $("tabs").innerHTML = tabs.map(t => '<div class="tab' + (t === active ? " on" : "") + '" data-id="' + t.id + '">' + (t.welcome ? '<i class="codicon codicon-open-preview"></i>' : fileIcon(t.title)) + '<span>' + esc((t.preview ? "[Preview] " : "") + t.title) + '</span>' +
       (t.dirty ? '<span class="dot">&#9679;</span>' : '<span class="x codicon codicon-close" data-x="' + t.id + '"></span>') + '</div>').join("");
   }
   function show(t) {
     active = t; renderTabs();
-    $("welcome").style.display = t && t.welcome ? "block" : "none";
-    $("monaco").style.display = monacoOK && t && !t.welcome ? "block" : "none";
-    $("fallback").style.display = !monacoOK && t && !t.welcome ? "block" : "none";
-    if (t && !t.welcome) {
+    const pv = !!(t && (t.welcome || t.preview));
+    if (pv) $("welcome").innerHTML = mdHtml(t.welcome ? README : curText(t));
+    $("welcome").style.display = pv ? "block" : "none";
+    $("monaco").style.display = monacoOK && t && !pv ? "block" : "none";
+    $("fallback").style.display = !monacoOK && t && !pv ? "block" : "none";
+    if (t && !pv) {
       if (monacoOK) { editor.setModel(t.model); editor.focus(); $("st-lang").textContent = t.model.getLanguageId(); }
       else { $("fallback").value = t.text; }
     } else { $("st-pos").textContent = ""; $("st-lang").textContent = ""; }
     markTree();
   }
-  const curText = t => monacoOK ? t.model.getValue() : (t === active ? $("fallback").value : t.text);
+  const curText = t => monacoOK ? t.model.getValue() : (t === active && !t.preview ? $("fallback").value : t.text);
   $("fallback").addEventListener("input", () => { if (active && !active.welcome) { active.text = $("fallback").value; active.dirty = active.text !== active.saved; renderTabs(); } });
   function closeTab(t) {
     if (t.dirty && !confirm(t.title + " has unsaved changes. Close anyway?")) return;
@@ -189,14 +243,16 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 
   function openWelcome() {
     let t = tabs.find(x => x.welcome);
-    if (!t) { t = {id:"welcome", title:"Welcome", welcome:true}; tabs.unshift(t); }
+    if (!t) { t = {id:"welcome", title:"README.md", welcome:true, preview:true}; tabs.unshift(t); }
     show(t);
   }
-  $("welcome").innerHTML = '<h1>WebTerm</h1><h2>Linux (Alpine) running inside your browser</h2><h3>Start</h3>' +
-    '<a data-w="newfile"><i class="codicon codicon-new-file"></i> New file&hellip;</a><a data-w="upload"><i class="codicon codicon-cloud-upload"></i> Upload files from your computer</a><a data-w="term"><i class="codicon codicon-terminal"></i> Focus the terminal</a>' +
-    '<h3>Shortcuts</h3><div><kbd>Ctrl</kbd>+<kbd>S</kbd> save &nbsp; <kbd>Ctrl</kbd>+<kbd>B</kbd> sidebar &nbsp; <kbd>Ctrl</kbd>+<kbd>J</kbd> panel &nbsp; <kbd>Ctrl</kbd>+<kbd>`</kbd> terminal</div>' +
-    '<h3>Try in the terminal</h3><div style="font-family:Menlo,Consolas,monospace;color:#ce9178;line-height:1.7">echo \'print("hi from python")\' &gt; hello.py<br>python3 hello.py</div><p style="color:var(--dim)">Files you create in the terminal show up in the Explorer. The Explorer shows <b>/mnt</b>; everything outside it resets when you close the tab.</p>';
-  $("welcome").addEventListener("click", e => { const a = e.target.closest("[data-w]"); if (!a) return; ({newfile:() => newFile(), upload:() => $("upfiles").click(), term:() => term.focus()})[a.dataset.w](); });
+  const README = [
+    "# WebTerm Codespace", "A real Alpine Linux machine running inside your browser.", "## Get started",
+    "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below",
+    "## Try it", "```", "echo 'print(\"hi from python\")' > hello.py", "python3 hello.py", "```",
+    "## Shortcuts", "- `Ctrl+S` save", "- `Ctrl+B` sidebar", "- `Ctrl+J` panel", "- `Ctrl+Backtick` terminal",
+    "## Good to know", "The Explorer shows `/mnt`. Files are **not saved** after you close the tab, so download anything you want to keep."
+  ].join("\n");
 
   /* ---------- explorer / filesystem (v86 9p) ---------- */
   const expanded = new Set(["/"]); let selected = "/", rootOpen = true, lastSig = "";
@@ -211,14 +267,14 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   }
   function renderTree() {
     if (!ready) { $("tree").innerHTML = '<div class="msg">Waiting for the Linux VM to finish booting&hellip;</div>'; return; }
-    let h = '<div class="rootrow" data-root="1"><i class="codicon codicon-chevron-' + (rootOpen ? "down" : "right") + '"></i><span>WebTerm [Linux]</span><span class="sp"></span>' +
+    let h = '<div class="rootrow" data-root="1"><i class="codicon codicon-chevron-' + (rootOpen ? "down" : "right") + '"></i><span>WebTerm [Codespaces]</span><span class="sp"></span>' +
       '<span class="ico" data-a="newfile" title="New File"><i class="codicon codicon-new-file"></i></span><span class="ico" data-a="newfolder" title="New Folder"><i class="codicon codicon-new-folder"></i></span>' +
       '<span class="ico" data-a="refresh" title="Refresh"><i class="codicon codicon-refresh"></i></span><span class="ico" data-a="upload" title="Upload files"><i class="codicon codicon-cloud-upload"></i></span></div>';
     const walk = (dir, depth) => {
       for (const it of listDir(dir)) {
         const open = it.d && expanded.has(it.p);
-        h += '<div class="row' + (it.p === selected ? " sel" : "") + '" data-p="' + esc(it.p) + '" data-d="' + (it.d ? 1 : 0) + '" style="padding-left:' + (12 + depth * 12) + 'px">' +
-          (it.d ? '<i class="codicon codicon-chevron-' + (open ? "down" : "right") + '"></i><i class="codicon codicon-folder' + (open ? "-opened" : "") + '"></i>' : '<span style="width:16px"></span><i class="codicon codicon-file"></i>') +
+        h += '<div class="row' + (it.p === selected ? " sel" : "") + '" data-p="' + esc(it.p) + '" data-d="' + (it.d ? 1 : 0) + '" style="padding-left:' + (4 + depth * 8) + 'px">' +
+          (it.d ? '<i class="codicon codicon-chevron-' + (open ? "down" : "right") + '"></i>' : fileIcon(it.n)) +
           '<span class="nm">' + esc(it.n) + '</span><span class="acts">' + (it.d ? "" : '<i class="ico codicon codicon-cloud-download" data-a="dl" title="Download"></i>') + '<i class="ico codicon codicon-trash" data-a="del" title="Delete"></i></span></div>';
         if (open) walk(it.p, depth + 1);
       }
@@ -304,6 +360,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     else {
       sb.classList.remove("hide"); document.querySelectorAll(".ab[data-view]").forEach(x => x.classList.toggle("on", x === b));
       $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Run and Debug", ext:"Extensions"}[v];
+      document.querySelectorAll(".fold,.foldb").forEach(x => x.style.display = v === "explorer" ? "" : "none");
       if (v === "explorer") renderTree(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : v === "run" ? "Run code from the terminal, e.g. <code>python3 file.py</code>." : "Not available in WebTerm yet.") + '</div>';
     }
     setTimeout(() => { doFit(); editor && editor.layout(); }, 0);
@@ -319,7 +376,23 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   document.querySelectorAll(".pt").forEach(x => x.onclick = () => showPanelTab(x.dataset.p));
   const togglePanel = () => { $("panel").classList.toggle("hide"); $("vsplit").classList.toggle("hide"); setTimeout(() => { doFit(); editor && editor.layout(); if (!$("panel").classList.contains("hide")) term.focus(); }, 0); };
   $("closep").onclick = togglePanel;
-  $("newterm").onclick = () => { term.clear(); if (ready) emu.serial0_send("\n"); term.focus(); };
+  function menu(el, items) {
+    const m = $("menu"); m.innerHTML = items.map((x, i) => '<div data-i="' + i + '">' + esc(x[0]) + '</div>').join("");
+    m.style.display = "block"; const r = el.getBoundingClientRect();
+    m.style.left = Math.min(r.right, innerWidth - m.offsetWidth - 4) + "px"; m.style.top = Math.min(r.top, innerHeight - m.offsetHeight - 4) + "px";
+    m.onclick = e => { const d = e.target.closest("[data-i]"); if (d) { m.style.display = "none"; items[d.dataset.i][1](); } };
+  }
+  addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
+  $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
+  $("addterm").onclick = () => toast("WebTerm has one terminal for now");
+  $("termmore").onclick = () => menu($("termmore"), [["Clear Terminal", () => { term.clear(); if (ready) emu.serial0_send("\n"); term.focus(); }]]);
+  $("prev").onclick = () => {
+    if (!active || active.welcome || !/\.md$/i.test(active.title)) return toast("Open a .md file to preview it");
+    if (!active.preview) active.text = curText(active);
+    active.preview = !active.preview; show(active);
+  };
+  $("dlcur").onclick = () => { if (active && active.path) download(active.path); else toast("Open a file first"); };
+  document.querySelectorAll(".fold").forEach(f => f.onclick = () => { const o = f.classList.toggle("open"); f.firstElementChild.className = "codicon codicon-chevron-" + (o ? "down" : "right"); });
   let maxed = false;
   $("maxp").onclick = () => { maxed = !maxed; $("panel").style.height = maxed ? (innerHeight - 120) + "px" : "260px"; setTimeout(() => { doFit(); editor && editor.layout(); syncSize(); }, 0); };
   $("vsplit").onmousedown = e => {
