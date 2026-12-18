@@ -22,7 +22,7 @@ self.addEventListener("fetch", e => {
 });
 
 async function proxy(req, port, path) {
-  const wins = await clients.matchAll({ type: "window" });
+  const wins = await clients.matchAll({ type: "window", includeUncontrolled: true });
   if (!wins.length) return new Response("WebTerm is not open in a tab, so the VM cannot be reached.", { status: 503 });
   const body = req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer();
   const headers = []; req.headers.forEach((v, k) => headers.push([k, v]));
@@ -30,7 +30,7 @@ async function proxy(req, port, path) {
     // Ask every open tab; only the WebTerm app page answers.
     for (const w of wins) { const ch = new MessageChannel(); ch.port1.onmessage = ev => res(ev.data);
       w.postMessage({ type: "vmreq", port: +port, method: req.method, path, headers, body }, [ch.port2]); }
-    setTimeout(() => res({ error: "timed out waiting for the VM" }), 60000);
+    setTimeout(() => res({ error: "no WebTerm tab answered - keep the WebTerm tab open and reload it once" }), 150000);
   });
   if (r.error) return new Response("Bad gateway: " + r.error + "\n", { status: 502, headers: { "content-type": "text/plain" } });
   const h = new Headers();

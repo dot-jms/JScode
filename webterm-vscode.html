@@ -486,7 +486,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       let c; try { c = na.connect(port); } catch (e) { return reject(e); }
       const parts = []; let done = false, connected = false, timer;
       const finish = (err, res) => { if (done) return; done = true; clearTimeout(timer); try { c.close(); } catch (e) {} err ? reject(err) : resolve(res); };
-      const bump = () => { clearTimeout(timer); timer = setTimeout(() => finish(new Error("timed out (port " + port + ")")), 30000); }; bump();
+      const bump = ms => { clearTimeout(timer); timer = setTimeout(() => finish(new Error("timed out (port " + port + ")")), ms || 30000); }; bump(120000);   // first reply can be slow (Python in the VM)
       const check = (closed) => {
         const r = vmParse(concat(parts));
         if (r && r.bad) return finish(new Error("port " + port + " did not answer with HTTP"));
