@@ -912,7 +912,7 @@ def prep(d):
   }
   function extView() {
     const exts = [
-      {id:"auto", sec:"Installed", icon:"package", color:"#2f81f7", name:"Auto-install missing commands", ver:"1.0", desc:"Type a command that is not installed and the terminal installs it with apk, then runs it. Needs network.", note:"Applies to the current terminal now, and to terminals 2-4 after a reload.", toggle:true},
+      {id:"auto", sec:"Built-in", icon:"package", color:"#2f81f7", name:"Auto-install missing commands", ver:"1.0", desc:"Type a command that is not installed and the terminal installs it with apk, then runs it. Needs network.", note:"Applies to the current terminal now, and to terminals 2-4 after a reload.", toggle:true},
       {id:"py", sec:"Built-in", icon:"zap", color:"#3fb950", name:"Python (fast lane)", ver:"Python 3.14", desc:"Real Python compiled to WebAssembly. Runs outside the emulated VM, so it is much faster. Open it from the terminal menu or press the play button on a .py file.", status:() => pyReady ? "Running" : "Not started yet"},
       {id:"js", sec:"Built-in", icon:"play-circle", color:"#d29922", name:"JavaScript runner", ver:"Browser JS", desc:"Runs .js files natively in the browser with the play button. Supports top-level await. No Node.js APIs or file access."}
     ];
@@ -925,7 +925,7 @@ def prep(d):
     $("tree").innerHTML = '<div class="xsearch"><input id="xq" placeholder="Search extensions" spellcheck="false"></div><div id="xlist"></div>';
     const draw = () => {
       const q = $("xq").value.trim().toLowerCase(), list = exts.filter(x => !q || (x.name + " " + x.desc).toLowerCase().includes(q));
-      let h = ""; for (const sec of ["Installed", "Built-in"]) { const l = list.filter(x => x.sec === sec); if (l.length) h += '<div class="xh"><i class="codicon codicon-chevron-down"></i>' + sec + '<span class="badge" style="margin-left:auto">' + l.length + '</span></div>' + l.map(card).join(""); }
+      let h = ""; for (const sec of ["Built-in"]) { const l = list.filter(x => x.sec === sec); if (l.length) h += '<div class="xh"><i class="codicon codicon-chevron-down"></i>' + sec + '<span class="badge" style="margin-left:auto">' + l.length + '</span></div>' + l.map(card).join(""); }
       $("xlist").innerHTML = h || '<div class="msg">No extensions found.</div>';
       const cb = $("wtauto"); if (!cb) return; cb.checked = wtOn();
       cb.onchange = () => {
