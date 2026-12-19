@@ -100,6 +100,14 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 #pallist{max-height:320px;overflow:auto;margin-top:4px}#pallist div{padding:3px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden}#pallist div.on{background:#1f6feb;color:#fff}
 .xt{position:absolute;inset:4px 0 0 14px}.tl{cursor:pointer}.tl .x{margin-left:auto;visibility:hidden}.tl:hover .x{visibility:visible}
 #q{margin:4px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font:inherit;width:calc(100% - 24px)}
+.xsearch{padding:8px 12px}.xsearch input{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:2px;padding:5px 8px;font:inherit;font-size:13px;outline:none}.xsearch input:focus{border-color:var(--acc)}
+.xh{display:flex;align-items:center;gap:2px;height:22px;padding:0 8px;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--fg);background:rgba(128,128,128,.12)}
+.xc{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--bd);cursor:default}.xc:hover{background:var(--hov)}
+.xi{width:42px;height:42px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex:none;color:#fff}.xi .codicon{font-size:22px}
+.xb{min-width:0;flex:1}.xt1{display:flex;align-items:baseline;gap:6px}.xn{font-weight:600;font-size:13px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xv{font-size:11px;color:var(--dim);white-space:nowrap}
+.xd{font-size:12px;color:var(--dim);margin:3px 0 6px;line-height:1.35}.xf{display:flex;align-items:center;gap:8px;font-size:12px}.xp{font-weight:600;color:var(--fg)}.xs{color:#3fb950;font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xbi{margin-left:auto;flex:none;white-space:nowrap;font-size:11px;color:var(--dim);border:1px solid var(--bd);border-radius:10px;padding:0 7px}
+.xnote{font-size:11px;color:var(--dim);margin-top:6px;opacity:.8}
+.sw{margin-left:auto;position:relative;display:inline-block;width:32px;height:18px;flex:none}.sw input{opacity:0;width:0;height:0}.sw span{position:absolute;inset:0;background:#555;border-radius:9px;cursor:pointer;transition:.15s}.sw span::before{content:"";position:absolute;width:12px;height:12px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}.sw input:checked+span{background:var(--acc)}.sw input:checked+span::before{transform:translateX(14px)}.sw input:focus-visible+span{outline:1px solid var(--acc);outline-offset:2px}
 .hit{padding:2px 12px 2px 24px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.hit:hover{background:var(--hov)}.hitf{padding:4px 12px 0}
 .ptbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;color:var(--fg)}
 .ptbl th,.ptbl td{padding:0;border-right:1px solid var(--bd);text-align:left;height:26px;font-weight:400}
@@ -903,13 +911,31 @@ def prep(d):
     emu.serial0_send(" mkdir -p /etc/profile.d; echo " + btoa(WT_CNF) + " | base64 -d > " + WT_FILE + "; . " + WT_FILE + "\n");
   }
   function extView() {
-    $("tree").innerHTML = '<div class="msg" style="text-align:left;padding:10px"><b>Auto-install missing commands</b><br><br>Type a command that is not installed and the terminal installs it with <code>apk</code>, then runs it.<br><br><label><input type="checkbox" id="wtauto"> Enabled</label><br><br><span style="opacity:.7">Needs network. Applies to the current terminal now, and to terminals 2-4 after a reload.</span></div>';
-    const cb = $("wtauto"); cb.checked = wtOn();
-    cb.onchange = () => {
-      try { localStorage.setItem(WT_KEY, cb.checked ? "1" : "0"); } catch (e) {}
-      if (!ready || !emu) return;
-      if (cb.checked) wtExtBoot(); else emu.serial0_send(" unset -f command_not_found_handle; rm -f " + WT_FILE + "\n");
+    const exts = [
+      {id:"auto", sec:"Installed", icon:"package", color:"#2f81f7", name:"Auto-install missing commands", ver:"1.0", desc:"Type a command that is not installed and the terminal installs it with apk, then runs it. Needs network.", note:"Applies to the current terminal now, and to terminals 2-4 after a reload.", toggle:true},
+      {id:"py", sec:"Built-in", icon:"zap", color:"#3fb950", name:"Python (fast lane)", ver:"Python 3.14", desc:"Real Python compiled to WebAssembly. Runs outside the emulated VM, so it is much faster. Open it from the terminal menu or press the play button on a .py file.", status:() => pyReady ? "Running" : "Not started yet"},
+      {id:"js", sec:"Built-in", icon:"play-circle", color:"#d29922", name:"JavaScript runner", ver:"Browser JS", desc:"Runs .js files natively in the browser with the play button. Supports top-level await. No Node.js APIs or file access."}
+    ];
+    const card = x => '<div class="xc" data-id="' + x.id + '"><div class="xi" style="background:' + x.color + '"><i class="codicon codicon-' + x.icon + '"></i></div><div class="xb">' +
+      '<div class="xt1"><span class="xn">' + esc(x.name) + '</span><span class="xv">' + esc(x.ver) + '</span></div>' +
+      '<div class="xd">' + esc(x.desc) + '</div>' +
+      '<div class="xf"><span class="xp">WebTerm</span>' + (x.status ? '<span class="xs" data-st="' + x.id + '">' + esc(x.status()) + '</span>' : "") +
+      (x.toggle ? '<label class="sw" title="Enable or disable"><input type="checkbox" id="wtauto"><span></span></label>' : '<span class="xbi">Built-in</span>') + '</div>' +
+      (x.note ? '<div class="xnote">' + esc(x.note) + '</div>' : "") + '</div></div>';
+    $("tree").innerHTML = '<div class="xsearch"><input id="xq" placeholder="Search extensions" spellcheck="false"></div><div id="xlist"></div>';
+    const draw = () => {
+      const q = $("xq").value.trim().toLowerCase(), list = exts.filter(x => !q || (x.name + " " + x.desc).toLowerCase().includes(q));
+      let h = ""; for (const sec of ["Installed", "Built-in"]) { const l = list.filter(x => x.sec === sec); if (l.length) h += '<div class="xh"><i class="codicon codicon-chevron-down"></i>' + sec + '<span class="badge" style="margin-left:auto">' + l.length + '</span></div>' + l.map(card).join(""); }
+      $("xlist").innerHTML = h || '<div class="msg">No extensions found.</div>';
+      const cb = $("wtauto"); if (!cb) return; cb.checked = wtOn();
+      cb.onchange = () => {
+        try { localStorage.setItem(WT_KEY, cb.checked ? "1" : "0"); } catch (e) {}
+        toast("Auto-install " + (cb.checked ? "enabled" : "disabled"));
+        if (!ready || !emu) return;
+        if (cb.checked) wtExtBoot(); else emu.serial0_send(" unset -f command_not_found_handle; rm -f " + WT_FILE + "\n");
+      };
     };
+    $("xq").oninput = draw; draw();
   }
   /* EXT-AUTOINSTALL-END */
   /* ---------- activity bar, panel tabs, resizing, shortcuts ---------- */
