@@ -279,6 +279,76 @@ window.pickCodespace = function () {
 };
 /* CODESPACES-DASHBOARD-END */
 </script>
+<script id="vmcore" type="text/plain">
+{
+  // VM core. Runs inside a Web Worker (its own CPU core). If workers are unavailable it runs in the page instead.
+  const isWorker = typeof importScripts === "function";
+  let emu = null, flushT = 0, prevSnap = ""; const conns = {}, outq = {};
+  const post = (m, tr) => self.postMessage(m, tr || []);
+  const flush = () => { flushT = 0; for (const k in outq) if (outq[k].length) { const u = new Uint8Array(outq[k]); outq[k] = []; post({t:"ser", port:+k, d:u}, [u.buffer]); } };
+  const base = p => p.replace(/^.*\//, ""), parent = p => p.replace(/\/[^/]*$/, "") || "/", jn = (d, n) => (d === "/" ? "" : d) + "/" + n;
+  const walk = () => {
+    const fs = emu.fs9p, out = [];
+    const w = d => { for (const n of (fs.read_dir(d) || [])) { const p = jn(d, n), i = fs.SearchPath(p); if (i.id === -1) continue; const x = fs.inodes[i.id]; out.push([p, x.mode, x.size, x.mtime]); if ((x.mode & 0xF000) === 0x4000) w(p); } };
+    w("/"); return out;
+  };
+  const H = {
+    async snap() { const l = walk(), s = JSON.stringify(l); if (s === prevSnap) return {same:true}; prevSnap = s; return {list:l}; },
+    async create_file([p, d]) { await emu.create_file(p, d); },
+    async read_file([p]) { return (await emu.read_file(p)).slice(); },
+    async read_files([ps]) { const o = []; for (const p of ps) { try { o.push((await emu.read_file(p)).slice()); } catch (e) { o.push(null); } } return o; },
+    async mkdir([p]) { const fs = emu.fs9p, par = fs.SearchPath(parent(p)); if (par.id === -1) throw new Error("no such folder"); fs.CreateDirectory(base(p), par.id); },
+    async unlink([p]) {
+      const fs = emu.fs9p;
+      const rm = q => { const i = fs.SearchPath(q); if (i.id === -1) return; if (fs.IsDirectory(i.id)) for (const n of (fs.read_dir(q) || [])) rm(jn(q, n)); const j = fs.SearchPath(q); fs.Unlink(j.parentid, base(q)); };
+      rm(p);
+    },
+    async rename([p, n]) { const fs = emu.fs9p, d = parent(p), id = fs.SearchPath(d).id; if (fs.SearchPath(jn(d, n)).id !== -1) throw new Error("already exists"); await fs.Rename(id, base(p), id, n); },
+    async restore([list]) {
+      const fs = emu.fs9p;
+      for (const f of list) {
+        if (f.dir) { if (fs.SearchPath(f.p).id === -1) fs.CreateDirectory(base(f.p), fs.SearchPath(parent(f.p)).id); }
+        else await emu.create_file(f.p, f.data);
+        const i = fs.SearchPath(f.p); if (i.id !== -1) fs.inodes[i.id].mode = f.mode;
+      }
+    }
+  };
+  const collect = (v, tr) => { if (v instanceof Uint8Array) tr.push(v.buffer); else if (Array.isArray(v)) for (const x of v) if (x instanceof Uint8Array) tr.push(x.buffer); };
+  async function boot(m) {
+    if (isWorker) importScripts(URL.createObjectURL(new Blob([m.lib], {type:"text/javascript"})));
+    const V = self.V86 || self.V86Starter; if (!V) throw new Error("V86 not defined");
+    const o = m.opts;
+    emu = new V({
+      wasm_path: URL.createObjectURL(new Blob([m.wasm], {type:"application/wasm"})),
+      memory_size: o.memory_size, vga_memory_size: o.vga_memory_size,
+      bios:{buffer:m.bios}, vga_bios:{buffer:m.vga}, bzimage:{buffer:m.kernel}, initrd:{buffer:m.initrd},
+      filesystem:{}, cmdline:o.cmdline, net_device:{type:"virtio", relay_url:o.relay},
+      autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true, disable_speaker:true
+    });
+    for (let k = 0; k < 4; k++) emu.add_listener("serial" + k + "-output-byte", b => { (outq[k] || (outq[k] = [])).push(b); if (!flushT) flushT = setTimeout(flush, 6); });
+  }
+  self.onmessage = async ev => {
+    const m = ev.data;
+    switch (m.t) {
+      case "boot": try { await boot(m); post({t:"booted"}); } catch (e) { post({t:"bootfail", e:String(e && e.message || e)}); } break;
+      case "s0": if (emu) emu.serial0_send(m.d); break;
+      case "sb": if (emu) emu.serial_send_bytes(m.port, m.d); break;
+      case "rpc": try { const r = await H[m.m](m.a || []), tr = []; collect(r, tr); post({t:"rpc", id:m.id, ok:true, r}, tr); } catch (e) { post({t:"rpc", id:m.id, ok:false, e:String(e && e.message || e)}); } break;
+      case "netcon": {
+        let c; const na = emu && emu.network_adapter;
+        try { if (!na || !na.connect) throw new Error("no connect"); c = na.connect(m.port); } catch (e) { post({t:"net", id:m.id, ev:"close"}); break; }
+        conns[m.id] = c;
+        c.on("connect", () => post({t:"net", id:m.id, ev:"connect"}));
+        c.on("data", d => { const u = new Uint8Array(d); post({t:"net", id:m.id, ev:"data", d:u}, [u.buffer]); });
+        c.on("close", () => { delete conns[m.id]; post({t:"net", id:m.id, ev:"close"}); });
+        break;
+      }
+      case "netw": if (conns[m.id]) conns[m.id].write(m.d); break;
+      case "netc": if (conns[m.id]) try { conns[m.id].close(); } catch (e) {} break;
+    }
+  };
+}
+</script>
 <script>
 (async function () {
   let CS; try { CS = await window.pickCodespace(); } catch (e) { CS = { id: "default", name: "WebTerm", memMB: 1024, relay: "", db: "webterm", sfx: "" }; }
@@ -416,9 +486,12 @@ window.pickCodespace = function () {
   const expanded = new Set(["/"]); let selected = "/", rootOpen = true, lastSig = "";
   const join = (d, n) => (d === "/" ? "" : d) + "/" + n;
   const parentOf = p => p.replace(/\/[^/]*$/, "") || "/";
-  const isDir = p => { try { const i = emu.fs9p.SearchPath(p); return i.id !== -1 && emu.fs9p.IsDirectory(i.id); } catch (e) { return false; } };
+  // The VM runs in a worker, so the explorer reads a copy of its file list that is refreshed from the worker (see startVM).
+  const fsm = { ents: new Map(), kids: new Map() };
+  const isDir = p => p === "/" || ((fsm.ents.get(p) || {mode:0}).mode & 0xF000) === 0x4000;
+  const fsHas = p => p === "/" || fsm.ents.has(p);
   function listDir(p) {
-    let names = []; try { names = emu.fs9p.read_dir(p) || []; } catch (e) {}
+    const names = fsm.kids.get(p) || [];
     const items = names.map(n => ({n, p:join(p, n), d:isDir(join(p, n))}));
     items.sort((a, b) => (b.d - a.d) || a.n.toLowerCase().localeCompare(b.n.toLowerCase()));
     return items;
@@ -442,7 +515,7 @@ window.pickCodespace = function () {
   }
   const markTree = () => { if (active && active.path) selected = active.path; if ($("sbtitle").textContent === "Explorer") renderTree(); };
   const sigOf = () => { const out = []; const w = d => { for (const it of listDir(d)) { out.push(it.p + (it.d ? "/" : "")); if (it.d && expanded.has(it.p)) w(it.p); } }; if (rootOpen) w("/"); return out.join("|"); };
-  setInterval(() => { if (!ready || document.hidden || $("sidebar").classList.contains("hide") || $("sbtitle").textContent !== "Explorer") return; const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
+  setInterval(async () => { if (!ready || document.hidden || $("sidebar").classList.contains("hide") || $("sbtitle").textContent !== "Explorer") return; await emu.poll(); const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
 
   async function openFile(p) {
     let t = tabs.find(x => x.path === p); if (t) { show(t); return; }
@@ -470,19 +543,18 @@ window.pickCodespace = function () {
     const n = (prompt("New file name (in " + targetDir() + "):") || "").trim(); if (!n) return;
     if (!validName(n)) return toast("Invalid name");
     const p = join(targetDir(), n);
-    try { await emu.create_file(p, new Uint8Array(0)); expanded.add(targetDir()); lastSig = ""; renderTree(); openFile(p); } catch (e) { toast("Could not create: " + e); }
+    try { await emu.create_file(p, new Uint8Array(0)); await emu.refresh(); expanded.add(targetDir()); lastSig = ""; renderTree(); openFile(p); } catch (e) { toast("Could not create: " + e); }
   }
-  function newFolder() {
+  async function newFolder() {
     if (!ready) return toast("VM still booting");
     const n = (prompt("New folder name (in " + targetDir() + "):") || "").trim(); if (!n) return;
     if (!validName(n)) return toast("Invalid name");
-    try { const par = emu.fs9p.SearchPath(targetDir()); emu.fs9p.CreateDirectory(n, par.id); expanded.add(targetDir()); expanded.add(join(targetDir(), n)); lastSig = ""; renderTree(); } catch (e) { toast("Could not create folder: " + e); }
+    try { await emu.mkdir(join(targetDir(), n)); await emu.refresh(); expanded.add(targetDir()); expanded.add(join(targetDir(), n)); lastSig = ""; renderTree(); } catch (e) { toast("Could not create folder: " + e); }
   }
-  function deletePath(p) {
+  async function deletePath(p) {
     if (!confirm("Delete " + p + "?")) return;
     try {
-      const rm = q => { if (isDir(q)) for (const n of (emu.fs9p.read_dir(q) || [])) rm(join(q, n)); const i = emu.fs9p.SearchPath(q); emu.fs9p.Unlink(i.parentid, baseName(q)); };
-      rm(p);
+      await emu.unlink(p); await emu.refresh();
       for (const t of tabs.filter(x => x.path && (x.path === p || x.path.startsWith(p + "/")))) { t.dirty = false; closeTab(t); }
       if (selected === p || selected.startsWith(p + "/")) selected = "/";
       lastSig = ""; renderTree();
@@ -491,9 +563,9 @@ window.pickCodespace = function () {
   async function renamePath(p) {
     const n = (prompt("Rename to:", baseName(p)) || "").trim(); if (!n || n === baseName(p)) return;
     const d = parentOf(p), to = join(d, n);
-    if (!validName(n) || emu.fs9p.SearchPath(to).id !== -1) return toast("Invalid name, or it already exists");
+    if (!validName(n) || fsHas(to)) return toast("Invalid name, or it already exists");
     try {
-      const id = emu.fs9p.SearchPath(d).id; await emu.fs9p.Rename(id, baseName(p), id, n);
+      await emu.rename(p, n); await emu.refresh();
       for (const t of tabs) if (t.path && (t.path === p || t.path.startsWith(p + "/"))) { t.path = to + t.path.slice(p.length); t.title = baseName(t.path); }
       selected = to; lastSig = ""; renderTabs(); renderTree();
     } catch (e) { toast("Rename failed: " + e); }
@@ -503,29 +575,31 @@ window.pickCodespace = function () {
   let db = null, savedSig = "", saving = false;
   const idb = (mode, fn) => new Promise((res, rej) => { const r = fn(db.transaction("fs", mode).objectStore("fs")); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   function snapshot() {
-    const out = [], walk = d => { for (const n of (emu.fs9p.read_dir(d) || [])) { const p = join(d, n), i = emu.fs9p.SearchPath(p); if (i.id === -1) continue; const x = emu.fs9p.inodes[i.id], type = x.mode & 0xF000; if (type === 0x4000) { out.push({p, dir:true, mode:x.mode}); walk(p); } else if (type === 0x8000 && n !== ".bash_history") out.push({p, mode:x.mode, size:x.size, m:x.mtime}); } };
-    walk("/"); return out;
+    const out = [];
+    for (const [p, x] of fsm.ents) { const type = x.mode & 0xF000; if (type === 0x4000) out.push({p, dir:true, mode:x.mode}); else if (type === 0x8000 && baseName(p) !== ".bash_history") out.push({p, mode:x.mode, size:x.size, m:x.m}); }
+    return out;
   }
   const snapSig = l => JSON.stringify(l.map(f => [f.p, f.mode, f.size, f.m]));
   async function restore() {
     try {
       db = await new Promise((res, rej) => { const r = indexedDB.open(CS.db, 1); r.onupgradeneeded = () => r.result.createObjectStore("fs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
       const list = await idb("readonly", s => s.get("mnt")) || [];
-      for (const f of list) {
-        if (f.dir) { if (emu.fs9p.SearchPath(f.p).id === -1) emu.fs9p.CreateDirectory(baseName(f.p), emu.fs9p.SearchPath(parentOf(f.p)).id); }
-        else await emu.create_file(f.p, f.data);
-        const i = emu.fs9p.SearchPath(f.p); if (i.id !== -1) emu.fs9p.inodes[i.id].mode = f.mode;
-      }
+      if (list.length) await emu.restore(list);
+      await emu.refresh();
       savedSig = snapSig(snapshot()); lastSig = ""; renderTree(); if (list.length) toast("Restored your saved files");
     } catch (e) { db = null; toast("Couldn't restore saved files - autosave is off", 6000); }
   }
   async function autosave() {
     if (!db || saving) return; saving = true;
     try {
-      const list = snapshot(), sig = snapSig(list);
+      await emu.refresh(); const list = snapshot(), sig = snapSig(list);
       if (sig !== savedSig) {
         if (list.reduce((a, f) => a + (f.size || 0), 0) > 5e7) toast("Over 50 MB of files - not autosaving");
-        else { for (const f of list) if (!f.dir) f.data = f.size ? (await emu.read_file(f.p)).slice() : new Uint8Array(0); await idb("readwrite", s => s.put(list, "mnt")); savedSig = sig; }
+        else {
+          const fl = list.filter(f => !f.dir && f.size), dd = await emu.read_files(fl.map(f => f.p));
+          fl.forEach((f, i) => { f.data = dd[i]; }); for (const f of list) if (!f.dir && !f.size) f.data = new Uint8Array(0);
+          if (!list.some(f => !f.dir && !f.data)) { await idb("readwrite", s => s.put(list, "mnt")); savedSig = sig; }   // otherwise a file changed while it was read: try again next time
+        }
       }
     } catch (e) { toast("Autosave failed: " + e); }
     saving = false;
@@ -556,8 +630,8 @@ window.pickCodespace = function () {
       let n = url.pathname.split("/").pop(); try { n = decodeURIComponent(n); } catch (e) {}
       if (!validName(n)) n = "download.txt";
       const d = targetDir(), p = join(d, n);
-      if (emu.fs9p.SearchPath(p).id !== -1 && !confirm("Replace " + p + "?")) return;
-      await emu.create_file(p, new Uint8Array(await r.arrayBuffer())); expanded.add(d); lastSig = ""; renderTree(); toast("Downloaded " + p);
+      if (fsHas(p) && !confirm("Replace " + p + "?")) return;
+      await emu.create_file(p, new Uint8Array(await r.arrayBuffer())); await emu.refresh(); expanded.add(d); lastSig = ""; renderTree(); toast("Downloaded " + p);
     } catch (e) { toast("Couldn't download it. The site may not allow this, or it's blocked.", 6000); }
   }
   async function download(p) {
@@ -580,6 +654,7 @@ window.pickCodespace = function () {
     if (!ready) return toast("VM still booting");
     const d = targetDir();
     for (const f of e.target.files) { await emu.create_file(join(d, f.name), new Uint8Array(await f.arrayBuffer())); }
+    await emu.refresh();
     toast("Uploaded " + e.target.files.length + " file(s) to " + d); e.target.value = ""; lastSig = ""; renderTree();
   };
 
@@ -841,9 +916,64 @@ window.pickCodespace = function () {
     $("st-enc").textContent = active && active.path && !active.preview ? "Spaces: 2   UTF-8   LF" : "";
     if (monacoOK) { const m = monaco.editor.getModelMarkers({}), n = v => m.filter(x => x.severity === v).length; $("st-err").lastChild.textContent = " " + n(4); $("st-err").childNodes[1].textContent = " " + n(8) + " "; }
     if (!ready) return;
-    let b = ""; try { if (emu.fs9p.SearchPath("/.git/HEAD").id !== -1) { const h = dec.decode(await emu.read_file("/.git/HEAD")).trim(); b = h.startsWith("ref:") ? h.replace("ref: refs/heads/", "") : h.slice(0, 7); } } catch (e) {}
+    let b = ""; try { if (fsHas("/.git/HEAD")) { const h = dec.decode(await emu.read_file("/.git/HEAD")).trim(); b = h.startsWith("ref:") ? h.replace("ref: refs/heads/", "") : h.slice(0, 7); } } catch (e) {}
     $("st-git").innerHTML = b ? '<i class="codicon codicon-git-branch" style="font-size:13px;vertical-align:-2px"></i> ' + esc(b) : "";
   }, 2000);
+
+  /* ---------- the VM runs in a worker: its own thread, so its own CPU core, separate from the page ---------- */
+  async function startVM(b) {
+    const pend = new Map(), serL = {}, conns = new Map(); let rid = 1, cid = 1, wk = null, core = null, bootRes = null;
+    const onMsg = m => {
+      if (m.t === "booted") bootRes && bootRes("ok");
+      else if (m.t === "bootfail") bootRes && bootRes(m.e);
+      else if (m.t === "ser") { const ls = serL[m.port]; if (ls) for (const x of m.d) for (const f of ls) f(x); }
+      else if (m.t === "rpc") { const p = pend.get(m.id); pend.delete(m.id); if (p) m.ok ? p[0](m.r) : p[1](new Error(m.e)); }
+      else if (m.t === "net") { const c = conns.get(m.id); if (c) { if (m.ev === "close") conns.delete(m.id); c.emit(m.ev, m.d); } }
+    };
+    const send = m => { if (wk) wk.postMessage(m); else core.onmessage({data:m}); };
+    const rpc = (m, ...a) => new Promise((res, rej) => { const id = rid++; pend.set(id, [res, rej]); send({t:"rpc", id, m, a}); });
+    const msg = {t:"boot", lib:b.lib, wasm:b.wasm, bios:b.bios, vga:b.vga, kernel:b.kernel, initrd:b.initrd, opts:b.opts};
+    const waitBoot = go => new Promise(res => { bootRes = res; go(); });
+    const coreSrc = document.getElementById("vmcore").textContent;
+    let res = "this browser has no workers";
+    if (typeof Worker === "function") {
+      try {
+        wk = new Worker(URL.createObjectURL(new Blob([coreSrc], {type:"text/javascript"})));
+        wk.onmessage = ev => onMsg(ev.data);
+        res = await waitBoot(() => { wk.onerror = ev => bootRes && bootRes("worker error: " + (ev.message || "unknown")); wk.postMessage(msg); });
+      } catch (e) { res = String(e && e.message || e); }
+      if (res !== "ok" && wk) { try { wk.terminate(); } catch (e) {} wk = null; }
+    }
+    if (res !== "ok") {   // fallback: the same code, run on the page's own thread
+      term.write("\x1b[33mThe VM could not start in a worker (" + res + "). Running it on the page's thread instead.\x1b[0m\r\n");
+      await new Promise((r, j) => { const s = document.createElement("script"); s.src = URL.createObjectURL(new Blob([b.lib], {type:"text/javascript"})); s.onload = r; s.onerror = () => j(new Error("libv86.js would not run")); document.head.appendChild(s); });
+      core = { V86: window.V86 || window.V86Starter, postMessage: m => setTimeout(() => onMsg(m), 0), onmessage: null };
+      new Function("self", coreSrc)(core);
+      res = await waitBoot(() => core.onmessage({data:msg})); if (res !== "ok") throw new Error(res);
+    } else term.write("The VM runs on its own worker thread.\r\n");
+    // The explorer needs file lists instantly, but the file system lives in the worker: keep a copy and refresh it.
+    const fsApply = r => {
+      if (!r || r.same) return;
+      fsm.ents = new Map(); fsm.kids = new Map();
+      for (const [p, mode, size, m] of r.list) { fsm.ents.set(p, {mode, size, m}); const d = p.replace(/\/[^/]*$/, "") || "/"; let k = fsm.kids.get(d); if (!k) fsm.kids.set(d, k = []); k.push(p.slice(p.lastIndexOf("/") + 1)); }
+    };
+    let snapAt = 0, snapGap = 1500, snapBusy = 0, snapQ = Promise.resolve();
+    const doSnap = async () => { snapBusy++; const t0 = performance.now(); try { fsApply(await rpc("snap")); } finally { snapBusy--; snapAt = Date.now(); snapGap = Math.max(1500, (performance.now() - t0) * 12); } };   // a slow walk of a big tree is polled less often
+    const refresh = () => (snapQ = snapQ.then(doSnap, doSnap));
+    const poll = () => (snapBusy || Date.now() - snapAt < snapGap ? snapQ : refresh()).catch(() => {});
+    return {
+      add_listener(ev, f) { const m = /^serial(\d)-output-byte$/.exec(ev); if (m) (serL[m[1]] || (serL[m[1]] = [])).push(f); },
+      serial0_send: str => send({t:"s0", d:str}),
+      serial_send_bytes: (port, d) => send({t:"sb", port, d}),
+      create_file: (p, d) => rpc("create_file", p, d), read_file: p => rpc("read_file", p), read_files: ps => rpc("read_files", ps),
+      mkdir: p => rpc("mkdir", p), unlink: p => rpc("unlink", p), rename: (p, n) => rpc("rename", p, n), restore: l => rpc("restore", l),
+      refresh, poll,
+      network_adapter: { connect(port) {
+        const id = cid++, h = {}, c = { on(ev, f) { (h[ev] || (h[ev] = [])).push(f); return c; }, emit(ev, d) { for (const f of h[ev] || []) f(d); }, write: d => send({t:"netw", id, d}), close: () => send({t:"netc", id}) };
+        conns.set(id, c); send({t:"netcon", id, port}); return c;
+      } }
+    };
+  }
 
   /* ---------- boot the Linux VM ---------- */
   openWelcome(); renderTree();
@@ -867,11 +997,6 @@ window.pickCodespace = function () {
         };
       });
     }
-    await new Promise((res, rej) => {
-      const s = document.createElement("script"); s.src = URL.createObjectURL(new Blob([bufs.lib], {type:"text/javascript"}));
-      s.onload = res; s.onerror = () => rej(new Error("libv86.js would not run")); document.head.appendChild(s);
-    });
-    const V = window.V86 || window.V86Starter; if (!V) throw new Error("V86 not defined");
     setStatus("booting Linux (30-90 s)"); term.write("Booting Linux... first prompt can take a minute.\r\n");
     // Network: a Wisp relay (any TCP, incl. HTTPS) if reachable, else v86's HTTP-only "fetch" backend.
     // Set per codespace on the Codespaces page (Edit).
@@ -890,13 +1015,9 @@ window.pickCodespace = function () {
       if (!ok) { term.write("Relay unreachable, using HTTP-only networking.\r\n"); relay = "fetch"; }
       else term.write("Network relay: " + relay + "\r\n");
     }
-    emu = new V({
-      wasm_path: URL.createObjectURL(new Blob([bufs.wasm], {type:"application/wasm"})),
-      memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024,
-      bios:{buffer:bufs.bios}, vga_bios:{buffer:bufs.vga}, bzimage:{buffer:bufs.kernel}, initrd:{buffer:bufs.initrd},
-      filesystem:{}, cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi",
-      net_device:{type:"virtio", relay_url:relay}, autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true
-    });
+    emu = await startVM({ lib:bufs.lib, wasm:bufs.wasm, bios:bufs.bios, vga:bufs.vga, kernel:bufs.kernel, initrd:bufs.initrd,
+      opts:{ memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024, relay,
+        cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi" } });
     let tail = "";
     emu.add_listener("serial0-output-byte", b => {
       term.write(new Uint8Array([b])); autoPort(0, b);
@@ -908,7 +1029,7 @@ window.pickCodespace = function () {
           const net = "ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; printf '#!/bin/sh\\necho \"ping: not available - a web page cannot send real pings. To test a site, try: wget http://example.com\"\\nexit 1\\n' > /usr/local/bin/ping; chmod +x /usr/local/bin/ping"
             + (relay === "fetch" ? "; sed -i s/^https:/http:/ /etc/apk/repositories" : "");
           setTimeout(() => { wtExtBoot(); emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; " + net + "\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
-          lastSig = ""; renderTree(); term.focus();
+          emu.refresh().then(() => { lastSig = ""; renderTree(); }, () => {}); term.focus();
         } }
     });
     term.onData(d => emu.serial0_send(d));
