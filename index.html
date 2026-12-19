@@ -140,7 +140,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
    <div class="fold"><i class="codicon codicon-chevron-right"></i>TIMELINE</div><div class="foldb">No timeline information.</div>
   </div>
   <div id="editorcol">
-   <div id="tabbar"><div id="tabs"></div><div id="eact"><span class="ico" id="prev" title="Toggle Markdown preview"><i class="codicon codicon-open-preview"></i></span><span class="ico" id="dlcur" title="Download file"><i class="codicon codicon-cloud-download"></i></span></div></div>
+   <div id="tabbar"><div id="tabs"></div><div id="eact"><span class="ico" id="runcur" style="display:none" title="Run in the fast lane (Python / JavaScript, not emulated)"><i class="codicon codicon-play"></i></span><span class="ico" id="prev" title="Toggle Markdown preview"><i class="codicon codicon-open-preview"></i></span><span class="ico" id="dlcur" title="Download file"><i class="codicon codicon-cloud-download"></i></span></div></div>
    <div id="editorarea"><div id="monaco"></div><textarea id="fallback" spellcheck="false"></textarea><div id="welcome"></div></div>
    <div id="vsplit"></div>
    <div id="panel">
@@ -349,6 +349,98 @@ window.pickCodespace = function () {
   };
 }
 </script>
+<script id="pycore" type="text/plain">
+{
+  // Fast lane worker: real Python (CPython compiled to WebAssembly by Pyodide), no x86 emulation.
+  let py = null, base = new Map(), baseDirs = new Set(), ob = [];
+  const post = (m, tr) => self.postMessage(m, tr || []);
+  const flushOut = () => { if (ob.length) { const u = new Uint8Array(ob); ob = []; post({t:"out", d:u}, [u.buffer]); } };
+  const outB = b => { ob.push(b & 255); if (b === 10 || ob.length > 2000) flushOut(); };
+  const say = s => { for (const b of new TextEncoder().encode(s)) outB(b); flushOut(); };
+  const IGN = /(^|\/)(\.git|node_modules|__pycache__)(\/|$)/;
+  const fp = p => "/mnt" + (p === "/" ? "" : p);
+  const rmrf = q => { const st = py.FS.lstat(q); if (py.FS.isDir(st.mode)) { for (const n of py.FS.readdir(q)) if (n !== "." && n !== "..") rmrf(q + "/" + n); py.FS.rmdir(q); } else py.FS.unlink(q); };
+  const scan = () => {
+    const files = new Map(), dirs = new Set();
+    const w = d => { for (const n of py.FS.readdir(fp(d))) { if (n === "." || n === "..") continue; const p = (d === "/" ? "" : d) + "/" + n; if (IGN.test(p)) continue; const st = py.FS.lstat(fp(p)); if (py.FS.isDir(st.mode)) { dirs.add(p); w(p); } else files.set(p, st.size + ":" + (+st.mtime)); } };
+    w("/"); return {files, dirs};
+  };
+  const sync = m => {
+    for (const d of m.dirs) { try { py.FS.mkdirTree(fp(d)); } catch (e) {} baseDirs.add(d); }
+    for (const p of m.del) { try { rmrf(fp(p)); } catch (e) {} base.delete(p); }
+    for (const d of m.delDirs) { try { rmrf(fp(d)); } catch (e) {} baseDirs.delete(d); }
+    for (const f of m.files) { py.FS.writeFile(fp(f.p), f.data); const st = py.FS.stat(fp(f.p)); base.set(f.p, st.size + ":" + (+st.mtime)); }
+  };
+  const changes = () => {
+    const {files, dirs} = scan(), o = {files:[], dirs:[], del:[], delDirs:[]}, tr = [];
+    for (const d of dirs) if (!baseDirs.has(d)) o.dirs.push(d);
+    for (const [p, k] of files) if (base.get(p) !== k) { const data = py.FS.readFile(fp(p)); o.files.push({p, data}); tr.push(data.buffer); }
+    for (const p of base.keys()) if (!files.has(p)) o.del.push(p);
+    for (const d of baseDirs) if (!dirs.has(d)) o.delDirs.push(d);
+    base = files; baseDirs = dirs; return [o, tr];
+  };
+  const SETUP = `
+import sys, builtins, importlib, os
+sys.dont_write_bytecode = True
+from pyodide.console import PyodideConsole, repr_shorten
+import __main__
+pyconsole = PyodideConsole(__main__.__dict__)
+async def run_line(line):
+    importlib.invalidate_caches()
+    fut = pyconsole.push(line)
+    st = fut.syntax_check
+    if st == "incomplete":
+        return "more"
+    if st == "syntax-error":
+        sys.stderr.write(fut.formatted_error or "SyntaxError\\n")
+        return "done"
+    try:
+        res = await fut
+        if res is not None:
+            builtins._ = res
+            print(repr_shorten(res))
+    except BaseException:
+        sys.stderr.write(fut.formatted_error or "Error\\n")
+    return "done"
+def prep(d):
+    importlib.invalidate_caches()
+    os.chdir(d)
+    if d not in sys.path: sys.path.insert(0, d)
+`;
+  self.onmessage = async ev => {
+    const m = ev.data, ok = (r, tr) => post({t:"r", id:m.id, ok:true, r}, tr), bad = e => post({t:"r", id:m.id, ok:false, e:String(e && e.message || e)});
+    try {
+      if (m.t === "init") {
+        const {loadPyodide} = await import(m.index + "pyodide.mjs");
+        py = await loadPyodide({indexURL: m.index});
+        py.setStdout({raw: outB}); py.setStderr({raw: outB}); py.setStdin({stdin: () => undefined});
+        py.FS.mkdirTree("/mnt"); py.FS.chdir("/mnt");
+        py.runPython(SETUP);
+        ok({version: py.version});
+      } else if (m.t === "sync") { sync(m); ok(null); }
+      else if (m.t === "line") {
+        let more = false;
+        try {
+          if (/\bimport\b/.test(m.line)) { try { await py.loadPackagesFromImports(m.line); } catch (e) {} }
+          more = (await py.globals.get("run_line")(m.line)) === "more";
+        } catch (e) { say("\x1b[31m" + (e && e.message || e) + "\x1b[0m\n"); }
+        flushOut(); const [c, tr] = changes(); ok({more, changes:c}, tr);
+      } else if (m.t === "reset") { py.runPython("pyconsole.buffer = []"); ok(null);
+      } else if (m.t === "runfile") {
+        const code = new TextDecoder().decode(py.FS.readFile(fp(m.path))), dir = fp(m.path.replace(/\/[^/]*$/, "") || "/");
+        const g = py.toPy({__name__: "__main__", __file__: fp(m.path)});
+        try {
+          py.globals.get("prep")(dir);
+          py.runPython("import sys; sys.argv = [__file__]", {globals: g});
+          await py.runPythonAsync(code, {globals: g});
+        } catch (e) { say("\x1b[31m" + (e && e.message || e) + "\x1b[0m\n"); }
+        try { g.destroy(); } catch (e) {}
+        flushOut(); py.FS.chdir("/mnt"); const [c, tr] = changes(); ok({changes:c}, tr);
+      }
+    } catch (e) { bad(e); }
+  };
+}
+</script>
 <script>
 (async function () {
   let CS; try { CS = await window.pickCodespace(); } catch (e) { CS = { id: "default", name: "WebTerm", memMB: 1024, relay: "", db: "webterm", sfx: "" }; }
@@ -373,25 +465,28 @@ window.pickCodespace = function () {
   const doFit = () => { try { cur.fit.fit(); } catch (e) {} };
   doFit();
   let emu = null, ready = false;
-  const send = (t, str) => { if (ready && emu) emu.serial_send_bytes(t.port, new TextEncoder().encode(str)); };
+  const send = (t, str) => { if (ready && emu && !t.py) emu.serial_send_bytes(t.port, new TextEncoder().encode(str)); };
   const syncSize = () => send(cur, "stty cols " + cur.term.cols + " rows " + cur.term.rows + "\n");
   for (let port = 1; port < 4; port++) {
     const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
     const t = new Terminal(term.options), f = new FitAddon.FitAddon(); t.loadAddon(f); t.onData(d => send({port}, d));
     terms.push({term:t, fit:f, el, port, open:false});
   }
-  const drawTerms = () => $("termlist").innerHTML = terms.filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-terminal"></i> bash' + (t.port ? " " + (t.port + 1) + '<span class="x codicon codicon-trash" title="Kill Terminal"></span>' : "") + '</div>').join("");
+  { const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
+    const t = new Terminal(term.options); t.options.convertEol = true; const f = new FitAddon.FitAddon(); t.loadAddon(f);
+    terms.push({term:t, fit:f, el, port:4, open:false, py:true}); }
+  const drawTerms = () => $("termlist").innerHTML = terms.filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-' + (t.py ? "zap" : "terminal") + '"></i> ' + (t.py ? "python (fast)" : "bash") + (t.port ? (t.py ? "" : " " + (t.port + 1)) + '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : "Kill Terminal") + '"></span>' : "") + '</div>').join("");
   function pickTerm(t) {
     cur = t; for (const x of terms) x.el.style.display = x === t ? "" : "none";
     if (!t.term.element) t.term.open(t.el);
     drawTerms(); doFit(); t.term.focus();
   }
   function addTerm() {
-    const t = terms.find(x => !x.open); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 4 terminals reached");
+    const t = terms.find(x => !x.open && !x.py); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 4 terminals reached");
     t.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click();
     pickTerm(t); send(t, " stty cols " + t.term.cols + " rows " + t.term.rows + "; clear\n");
   }
-  function killTerm(t) { send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
+  function killTerm(t) { if (t.py) { pyKill("interrupted"); pyBusy = false; pyShown = false; pyMore = false; pyQ.length = 0; t.term.reset(); t.open = false; pickTerm(terms[0]); return; } send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
   $("termlist").onclick = e => { const d = e.target.closest("[data-t]"); if (!d) return; const t = terms[d.dataset.t]; e.target.closest(".x") ? killTerm(t) : pickTerm(t); };
   drawTerms();
   let rt; addEventListener("resize", () => { doFit(); clearTimeout(rt); rt = setTimeout(syncSize, 700); });
@@ -476,7 +571,7 @@ window.pickCodespace = function () {
   }
   const README = [
     "# WebTerm Codespace", "A real Alpine Linux machine running inside your browser.", "## Get started",
-    "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below",
+    "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below (for Python and JS files, the green play button runs them in the **fast lane**: real Python in WebAssembly, no VM emulation)",
     "## Try it", "```", "echo 'print(\"hi from python\")' > hello.py", "python3 hello.py", "```",
     "## Shortcuts", "- `Ctrl+S` save", "- `Ctrl+B` sidebar", "- `Ctrl+J` panel", "- `Ctrl+Backtick` terminal",
     "## Good to know", "The Explorer shows `/mnt`. Files there are saved in this browser every few seconds and come back after a reload. Download anything important, since clearing browser data erases them."
@@ -850,7 +945,7 @@ window.pickCodespace = function () {
   addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
   $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Download from Link\u2026", fromUrl], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
   $("addterm").onclick = addTerm;
-  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
+  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
   $("prev").onclick = () => {
     if (!active || active.welcome || !/\.md$/i.test(active.title)) return toast("Open a .md file to preview it");
     if (!active.preview) active.text = curText(active);
@@ -879,7 +974,7 @@ window.pickCodespace = function () {
   const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
   const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Download from Link", fromUrl], ["File: Save", saveActive],
     ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
-    ["Terminal: New Terminal", addTerm], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
+    ["Terminal: New Terminal", addTerm], ["Terminal: New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Run: Run Python/JS file (fast lane)", fastRun], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
   function palDraw() {
     const q = $("palin").value.replace(/^>/, "").trim().toLowerCase();
     palShown = palItems.filter(x => x[0].toLowerCase().includes(q)).slice(0, 50); palSel = Math.max(0, Math.min(palSel, palShown.length - 1));
@@ -975,6 +1070,113 @@ window.pickCodespace = function () {
     };
   }
 
+  /* ---------- fast lane: Python (WebAssembly) and JavaScript run natively in the page, outside the emulated VM ---------- */
+  const IGNF = /(^|\/)(\.git|node_modules|__pycache__)(\/|$)/;
+  const pyT = terms[4];
+  let pyW = null, pyReady = null, pyBusy = false, jsW = null, jsStop = null, pid = 0, pyShown = false, pyMore = false, pyLineBuf = "", pyHist = [], pyHi = 0; const pyPend = new Map(), pyQ = [];
+  const known = new Map(), knownDirs = new Set();
+  const pyW_ = s => pyT.term.write(s);
+  const pyPrompt = () => pyW_((pyMore ? "... " : ">>> "));
+  const pyCall = (m, tr) => new Promise((res, rej) => { const id = ++pid; pyPend.set(id, {res, rej}); pyW.postMessage({...m, id}, tr || []); });
+  function pyKill(why) {
+    if (pyW) { try { pyW.terminate(); } catch (e) {} } pyW = null; pyReady = null; known.clear(); knownDirs.clear();
+    for (const p of pyPend.values()) p.rej(new Error(why || "interrupted")); pyPend.clear();
+  }
+  function ensurePy() {
+    if (pyReady) return pyReady;
+    const index = (() => { try { return localStorage.getItem("pyodideIndex"); } catch (e) {} })() || new URL("pyodide/", location.href).href;
+    if (!/^https?:/.test(index)) return Promise.reject(new Error("the Python lane needs this page to be served over http(s) (GitHub Pages or a local server), not opened as a file"));
+    pyW_("\x1b[90mStarting Python (WebAssembly)...\x1b[0m\r\n");
+    pyW = new Worker(URL.createObjectURL(new Blob([document.getElementById("pycore").textContent], {type:"text/javascript"})), {type:"module"});
+    pyW.onmessage = ev => { const m = ev.data; if (m.t === "out") pyW_(m.d); else if (m.t === "r") { const p = pyPend.get(m.id); pyPend.delete(m.id); if (p) m.ok ? p.res(m.r) : p.rej(new Error(m.e)); } };
+    pyW.onerror = ev => { pyKill("Python worker crashed: " + (ev.message || "unknown")); };
+    pyReady = pyCall({t:"init", index}).then(r => { pyW_("\x1b[90mPython " + r.version.split(" ")[0] + " ready. This runs outside the VM, so it is fast. Files in /mnt are shared with the VM. Ctrl+C stops a running program.\x1b[0m\r\n"); return true; },
+      e => { pyKill(); throw e; });
+    return pyReady;
+  }
+  async function pySyncIn() {
+    await emu.refresh();
+    const dirs = [], want = [], seenF = new Set(), seenD = new Set(); let total = 0;
+    for (const [p, x] of fsm.ents) {
+      if (IGNF.test(p)) continue; const type = x.mode & 0xF000;
+      if (type === 0x4000) { seenD.add(p); if (!knownDirs.has(p)) dirs.push(p); }
+      else if (type === 0x8000) { seenF.add(p); if (known.get(p) !== x.size + ":" + x.m && x.size <= 5e6 && (total += x.size) <= 6e7) want.push(p); }
+    }
+    const data = want.length ? await emu.read_files(want) : [], files = [], keys = [];
+    want.forEach((p, i) => { if (data[i]) { files.push({p, data:data[i]}); const x = fsm.ents.get(p); keys.push(x.size + ":" + x.m); } });
+    const del = [...known.keys()].filter(p => !seenF.has(p)), delDirs = [...knownDirs].filter(d => !seenD.has(d)); dirs.sort();
+    await pyCall({t:"sync", dirs, files, del, delDirs}, files.map(f => f.data.buffer));
+    dirs.forEach(d => knownDirs.add(d)); delDirs.forEach(d => knownDirs.delete(d)); del.forEach(p => known.delete(p)); files.forEach((f, i) => known.set(f.p, keys[i]));
+  }
+  async function pyApplyOut(c) {
+    if (!(c.files.length || c.dirs.length || c.del.length || c.delDirs.length)) return;
+    await emu.refresh(); const have = new Set(fsm.ents.keys());
+    for (const d of c.dirs.sort()) if (!have.has(d)) { try { await emu.mkdir(d); } catch (e) {} have.add(d); }
+    for (const f of c.files) await emu.create_file(f.p, f.data);
+    for (const p of c.del) { try { await emu.unlink(p); } catch (e) {} }
+    for (const d of c.delDirs.sort().reverse()) { try { await emu.unlink(d); } catch (e) {} }
+    await emu.refresh();
+    c.dirs.forEach(d => knownDirs.add(d)); c.delDirs.forEach(d => knownDirs.delete(d)); c.del.forEach(p => known.delete(p));
+    c.files.forEach(f => { const x = fsm.ents.get(f.p); if (x) known.set(f.p, x.size + ":" + x.m); });
+    lastSig = ""; if ($("sbtitle").textContent === "Explorer") renderTree();
+  }
+  function showPy() {
+    pyT.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click(); pickTerm(pyT);
+    if (!pyShown) { pyShown = true; ensurePy().then(() => { if (!pyBusy) pyPrompt(); }, e => { pyShown = false; pyW_("\x1b[31m" + e.message + "\x1b[0m\r\n"); }); }
+  }
+  async function pyLine(line) {
+    pyBusy = true;
+    try { await ensurePy(); await pySyncIn(); const r = await pyCall({t:"line", line}); pyMore = r.more; await pyApplyOut(r.changes); }
+    catch (e) { pyMore = false; if (!/interrupted/.test(e.message)) pyW_("\x1b[31m" + e.message + "\x1b[0m\r\n"); }
+    pyBusy = false; pyPrompt();
+  }
+  async function pyDrain() { if (pyBusy) return; while (pyQ.length && !pyBusy) await pyLine(pyQ.shift()); }
+  pyT.term.onData(d => {
+    if (d === "\x03") {
+      if (jsStop) { jsStop(); pyW_("^C\r\n"); return; }
+      if (pyBusy) { pyKill("interrupted"); pyBusy = false; pyQ.length = 0; pyMore = false; pyW_("^C\r\n\x1b[33mStopped. Python restarts on the next command, so variables were reset.\x1b[0m\r\n"); pyPrompt(); return; }
+      pyLineBuf = ""; if (pyMore && pyW) pyCall({t:"reset"}).catch(() => {}); pyMore = false; pyW_("^C\r\n"); pyPrompt(); return;
+    }
+    if (d === "\x1b[A" || d === "\x1b[B") {
+      if (!pyHist.length) return; pyHi = Math.max(0, Math.min(pyHist.length, pyHi + (d === "\x1b[A" ? -1 : 1)));
+      pyW_("\b \b".repeat(pyLineBuf.length)); pyLineBuf = pyHist[pyHi] || ""; pyW_(pyLineBuf); return;
+    }
+    if (d[0] === "\x1b") return;
+    for (const ch of d) {
+      if (ch === "\r" || ch === "\n") { pyW_("\r\n"); const l = pyLineBuf; pyLineBuf = ""; if (l.trim()) { pyHist.push(l); } pyHi = pyHist.length; pyQ.push(l); pyDrain(); }
+      else if (ch === "\x7f" || ch === "\b") { if (pyLineBuf) { pyLineBuf = pyLineBuf.slice(0, -1); pyW_("\b \b"); } }
+      else if (ch >= " ") { pyLineBuf += ch; pyW_(ch); }
+    }
+  });
+  async function fastRun() {
+    if (!ready) return toast("VM still booting");
+    const t = active; if (!t || !t.path) return toast("Open a .py or .js file first");
+    const ext = (t.path.match(/\.(py|js)$/i) || [])[1]; if (!ext) return toast("The fast lane runs .py and .js files");
+    if (pyBusy) return toast("The fast lane is busy - press Ctrl+C in its terminal to stop it");
+    pyBusy = true; showPy();
+    try {
+      if (t.dirty) await saveActive();
+      if (ext.toLowerCase() === "py") {
+        await ensurePy(); await pySyncIn(); pyW_("\x1b[90m$ python " + t.path + "\x1b[0m\r\n");
+        const r = await pyCall({t:"runfile", path:t.path}); await pyApplyOut(r.changes);
+      } else {
+        const code = dec.decode(await emu.read_file(t.path)); pyW_("\x1b[90m$ node " + t.path + "  (in-browser JS, no Node APIs)\x1b[0m\r\n");
+        const src = 'const out = s => postMessage(s + "\\n"); const f = (...a) => out(a.map(x => typeof x === "string" ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })()).join(" "));' +
+          'console.log = console.info = console.debug = f; console.warn = console.error = (...a) => f("\\x1b[31m", ...a, "\\x1b[0m");' +
+          'onmessage = async e => { try { await new (Object.getPrototypeOf(async function(){}).constructor)(e.data)(); } catch (err) { f("\\x1b[31m" + (err && err.stack || err) + "\\x1b[0m"); } postMessage({done:true}); };';
+        await new Promise(res => {
+          jsW = new Worker(URL.createObjectURL(new Blob([src], {type:"text/javascript"})));
+          const end = () => { try { jsW.terminate(); } catch (e) {} jsW = null; jsStop = null; res(); }; jsStop = end;
+          jsW.onmessage = ev => { if (ev.data && ev.data.done) end(); else pyW_(String(ev.data)); };
+          jsW.onerror = ev => { pyW_("\x1b[31m" + (ev.message || "error") + "\x1b[0m\r\n"); end(); };
+          jsW.postMessage(code);
+        });
+      }
+    } catch (e) { if (!/interrupted/.test(e.message)) pyW_("\x1b[31m" + e.message + "\x1b[0m\r\n"); }
+    pyBusy = false; pyPrompt(); pyDrain();
+  }
+  { const b = $("runcur"); b.onclick = fastRun; const rt0 = renderTabs; renderTabs = function () { rt0(); b.style.display = active && /\.(py|js)$/i.test(active.path || "") ? "" : "none"; }; renderTabs(); }
+
   /* ---------- boot the Linux VM ---------- */
   openWelcome(); renderTree();
   const bufs = {};
@@ -1033,7 +1235,7 @@ window.pickCodespace = function () {
         } }
     });
     term.onData(d => emu.serial0_send(d));
-    for (const t of terms.slice(1)) emu.add_listener("serial" + t.port + "-output-byte", b => { t.term.write(new Uint8Array([b])); autoPort(t.port, b); });
+    for (const t of terms.slice(1).filter(x => !x.py)) emu.add_listener("serial" + t.port + "-output-byte", b => { t.term.write(new Uint8Array([b])); autoPort(t.port, b); });
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>

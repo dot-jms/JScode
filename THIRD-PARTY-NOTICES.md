@@ -91,3 +91,6 @@ their SHA-512 checksums and applies the Alpine patches kept alongside it.
 | xz-libs | 5.8.4-r0 | [GPL-2.0-or-later](licenses/GPL-2.0-or-later.txt) AND [0BSD](licenses/0BSD.txt) AND Public-Domain AND [LGPL-2.1-or-later](licenses/LGPL-2.1-or-later.txt) | [aports main/xz@7037108](https://gitlab.alpinelinux.org/alpine/aports/-/tree/703710896c49375655df7c22d0a523aa02544f2c/main/xz) | <https://tukaani.org/xz/> |
 | zlib | 1.3.2-r1 | [Zlib](licenses/Zlib.txt) | [aports main/zlib@c973d29](https://gitlab.alpinelinux.org/alpine/aports/-/tree/c973d294927355eac1d2a6e97d86e41fbab8ffda/main/zlib) | <https://zlib.net/> |
 | zstd-libs | 1.5.6-r2 | [BSD-3-Clause](licenses/BSD-3-Clause.txt) OR [GPL-2.0-or-later](licenses/GPL-2.0-or-later.txt) | [aports main/zstd@5c2ddf1](https://gitlab.alpinelinux.org/alpine/aports/-/tree/5c2ddf18f193dafdd25ae7391d96c7e30766eecd/main/zstd) | <https://facebook.github.io/zstd/> |
+
+## Pyodide (fast lane)
+`pyodide/` contains the core files of Pyodide 314.0.8 (CPython compiled to WebAssembly), licensed MPL-2.0. Source: https://github.com/pyodide/pyodide ; npm package `pyodide`. CPython is under the PSF license.
