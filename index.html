@@ -101,6 +101,22 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 .xt{position:absolute;inset:4px 0 0 14px}.tl{cursor:pointer}.tl .x{margin-left:auto;visibility:hidden}.tl:hover .x{visibility:visible}
 #q{margin:4px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:4px;padding:4px 8px;font:inherit;width:calc(100% - 24px)}
 .hit{padding:2px 12px 2px 24px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.hit:hover{background:var(--hov)}.hitf{padding:4px 12px 0}
+.ptbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;color:var(--fg)}
+.ptbl th,.ptbl td{padding:0;border-right:1px solid var(--bd);text-align:left;height:26px;font-weight:400}
+.ptbl th{font-weight:700;padding:0 8px;height:30px;border-bottom:0}
+.ptbl td:last-child,.ptbl th:last-child{border-right:0}
+.ptbl tbody td{padding:0 8px}.ptbl tbody tr:hover td{background:var(--hov)}
+.ptbl .pc{display:flex;align-items:center;gap:6px;min-width:0}.ptbl .pt1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptbl .pdot{text-align:center}.ptbl .pdot span{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555}
+.ptbl tr.sel .pdot span{background:#fff}
+.ptbl .pact{display:flex;gap:8px;visibility:hidden;flex:none}.ptbl .pact i{cursor:pointer;font-size:16px}.ptbl .pact i:hover{color:#fff}
+.ptbl tr:hover .pact,.ptbl tr.sel .pact{visibility:visible}
+.ptbl tr.sel td{box-shadow:inset 0 1px 0 #1f6feb,inset 0 -1px 0 #1f6feb}
+.ptbl tr.sel td:first-child{box-shadow:inset 1px 1px 0 #1f6feb,inset 0 -1px 0 #1f6feb}
+.ptbl tr.sel td:last-child{box-shadow:inset -1px 1px 0 #1f6feb,inset 0 -1px 0 #1f6feb}
+.ptbl .padd td{border-right:0;padding-top:4px;padding-bottom:4px}.ptbl .padd td:first-child{border-right:1px solid var(--bd)}
+.ptbl button{background:#388a34;color:#fff;border:0;border-radius:2px;padding:5px 16px;font-size:13px;cursor:pointer}
+.ptbl input{width:100%;box-sizing:border-box;background:#3c3c3c;color:var(--fg);border:1px solid var(--acc);padding:4px 6px;font-size:13px}
 </style>
 </head>
 <body>
@@ -153,13 +169,128 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 <input type="file" id="picker" multiple hidden><input type="file" id="upfiles" multiple hidden>
 
 <script>
+/* CODESPACES-DASHBOARD-START */
+// Landing page shown before the editor: create, edit, open and delete codespaces.
+// Each codespace has its own saved files (IndexedDB), forwarded ports, memory size and network relay.
+window.pickCodespace = function () {
+  const KEY = "codespaces", WISP = "wisps://wisp.mercurywork.shop/";
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let list = null; try { list = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {} };
+  if (!Array.isArray(list)) {      // first run: your existing workspace becomes the first codespace (same storage, nothing is lost)
+    let relay = WISP; try { relay = localStorage.getItem("relay") || WISP; } catch (e) {}
+    list = [{ id: "default", name: "WebTerm", desc: "Your original workspace", memMB: 1024, relay, created: Date.now(), opened: 0 }]; save();
+  }
+  const dbOf = c => c.id === "default" ? "webterm" : "webterm-" + c.id, sfxOf = c => c.id === "default" ? "" : ":" + c.id;
+  const MEMS = [[512, "512 MB"], [1024, "1 GB"], [2048, "2 GB"]];
+  const memLabel = m => (MEMS.find(x => x[0] === m) || [0, m + " MB"])[1];
+  const netLabel = r => r === WISP ? "Full internet (Wisp relay)" : r === "fetch" ? "HTTP only" : "Custom relay";
+  const ago = t => { if (!t) return "never"; const s = (Date.now() - t) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago"; return Math.floor(s / 86400) + " d ago"; };
+  const rnd = a => a[Math.floor(Math.random() * a.length)];
+  const randName = () => rnd(["fuzzy", "sturdy", "glorious", "curly", "upgraded", "organic", "special", "verbose"]) + "-" + rnd(["space", "fortnight", "couscous", "telegram", "waffle", "chainsaw", "lamp", "engine"]) + "-" + rnd(["guacamole", "adventure", "carnival", "robot", "goggles", "potato", "umbrella", "giggle"]);
+  const style = document.createElement("style");
+  style.textContent = `
+#csdash{position:fixed;inset:0;z-index:9999;overflow:auto;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+#csdash .cs-top{display:flex;align-items:center;gap:10px;padding:14px 32px;background:var(--side);border-bottom:1px solid var(--bd)}
+#csdash .cs-top b{font-size:16px}#csdash .cs-top i{font-size:20px}
+.cs-wrap{max-width:960px;margin:0 auto;padding:32px 24px}
+.cs-h{display:flex;align-items:center;margin-bottom:16px}.cs-h h1{font-size:24px;font-weight:600;margin:0;flex:1}
+.cs-list{border:1px solid var(--bd);border-radius:6px;overflow:hidden}
+.cs-row{display:flex;gap:14px;align-items:center;padding:16px;border-top:1px solid var(--bd)}.cs-row:first-child{border-top:0}.cs-row:hover{background:var(--hov)}
+.cs-ico{font-size:22px;color:var(--dim)}.cs-main{flex:1;min-width:0}
+.cs-name{font-weight:600;font-size:16px;color:#4493f8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-desc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cs-meta{color:var(--dim);font-size:12px;margin-top:2px}
+.cs-acts{display:flex;gap:8px;flex:none}
+.cs-btn{background:#21262d;color:var(--fg);border:1px solid #363b42;border-radius:6px;padding:5px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.cs-btn:hover{background:#30363d}.cs-btn.pri{background:#238636;border-color:#2ea04366;color:#fff}.cs-btn.pri:hover{background:#2ea043}
+.cs-btn.del{background:#da3633;border-color:#f8514966;color:#fff}.cs-btn.del:hover{background:#f85149}.cs-btn.ic:hover{color:#f85149;border-color:#f85149}
+.cs-empty{text-align:center;padding:64px 16px;border:1px dashed var(--bd);border-radius:6px;color:var(--dim)}.cs-empty p{margin:0 0 16px}
+.cs-note{color:var(--dim);font-size:12px;margin-top:16px}
+.cs-mask{position:fixed;inset:0;z-index:10000;background:rgba(1,4,9,.7);display:flex;align-items:center;justify-content:center;padding:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg)}
+.cs-dlg{width:480px;max-width:100%;background:var(--side);border:1px solid var(--bd);border-radius:8px;padding:20px;box-shadow:0 16px 48px rgba(1,4,9,.8)}
+.cs-dlg h2{margin:0 0 6px;font-size:16px}.cs-dlg p{margin:8px 0 0;color:var(--dim)}
+.cs-dlg label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
+.cs-dlg input,.cs-dlg select{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font:inherit}
+.cs-dlg input:focus,.cs-dlg select:focus{outline:2px solid #1f6feb;border-color:transparent}
+.cs-dlg small{display:block;color:var(--dim);margin-top:4px;font-size:12px}
+.cs-err{color:#f85149;font-size:12px;margin-top:8px;min-height:1em}.cs-end{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}`;
+  document.head.appendChild(style);
+  const root = document.createElement("div"); root.id = "csdash"; document.body.appendChild(root);
+  let done;
+  function modal(html) {
+    const m = document.createElement("div"); m.className = "cs-mask"; m.innerHTML = html; document.body.appendChild(m);
+    m.addEventListener("keydown", e => { if (e.key === "Escape") m.remove(); }); return m;
+  }
+  function render() {
+    const items = list.slice().sort((a, b) => (b.opened || 0) - (a.opened || 0) || b.created - a.created);
+    root.innerHTML = '<div class="cs-top"><i class="codicon codicon-remote"></i><b>WebTerm</b><span style="color:var(--dim)">Codespaces</span></div>' +
+      '<div class="cs-wrap"><div class="cs-h"><h1>Your codespaces</h1><button class="cs-btn pri" data-a="new"><i class="codicon codicon-add"></i> New codespace</button></div>' +
+      (items.length ? '<div class="cs-list">' + items.map(c => '<div class="cs-row" data-id="' + esc(c.id) + '"><i class="cs-ico codicon codicon-terminal"></i><div class="cs-main"><div class="cs-name">' + esc(c.name) + "</div>" +
+        (c.desc ? '<div class="cs-desc">' + esc(c.desc) + "</div>" : "") + '<div class="cs-meta">' + memLabel(c.memMB) + " memory &middot; " + netLabel(c.relay) + " &middot; Last opened " + ago(c.opened) + "</div></div>" +
+        '<div class="cs-acts"><button class="cs-btn pri" data-a="open">Open</button><button class="cs-btn" data-a="edit"><i class="codicon codicon-edit"></i> Edit</button><button class="cs-btn ic" data-a="del" title="Delete codespace"><i class="codicon codicon-trash"></i> Delete</button></div></div>').join("") + "</div>"
+        : '<div class="cs-empty"><p>You don\'t have any codespaces yet.</p><button class="cs-btn pri" data-a="new">Create your first codespace</button></div>') +
+      '<div class="cs-note">Each codespace keeps its own files (saved in this browser, up to 50 MB), forwarded ports, memory and network settings. Memory and network changes apply the next time it starts.</div></div>';
+  }
+  function open(c) {
+    c.opened = Date.now(); save(); root.remove(); style.remove();
+    done(Object.assign({}, c, { db: dbOf(c), sfx: sfxOf(c) }));
+  }
+  function form(c) {
+    const isNew = !c, v = c || { name: randName(), desc: "", memMB: 1024, relay: WISP };
+    const kind = v.relay === WISP ? "wisp" : v.relay === "fetch" ? "fetch" : "custom";
+    const m = modal('<form class="cs-dlg" autocomplete="off"><h2>' + (isNew ? "Create a new codespace" : "Edit codespace") + "</h2>" +
+      '<label for="f-name">Name</label><input id="f-name" maxlength="60" value="' + esc(v.name) + '">' +
+      '<label for="f-desc">Description</label><input id="f-desc" maxlength="120" placeholder="Optional" value="' + esc(v.desc) + '">' +
+      '<label for="f-mem">Memory</label><select id="f-mem">' + MEMS.map(x => '<option value="' + x[0] + '"' + (x[0] === v.memMB ? " selected" : "") + ">" + x[1] + "</option>").join("") + "</select><small>More memory uses more of your browser RAM.</small>" +
+      '<label for="f-net">Network</label><select id="f-net"><option value="wisp">Full internet (Wisp relay) - recommended</option><option value="fetch">HTTP only (browser fetch)</option><option value="custom">Custom Wisp relay...</option></select>' +
+      '<input id="f-url" placeholder="wisps://your-server/" style="display:none;margin-top:8px" value="' + (kind === "custom" ? esc(v.relay) : "") + '">' +
+      '<div class="cs-err" id="f-err"></div><div class="cs-end"><button type="button" class="cs-btn" id="f-x">Cancel</button><button class="cs-btn pri">' + (isNew ? "Create codespace" : "Save changes") + "</button></div></form>");
+    const q = s => m.querySelector(s);
+    q("#f-net").value = kind;
+    const showUrl = () => { q("#f-url").style.display = q("#f-net").value === "custom" ? "" : "none"; }; showUrl(); q("#f-net").onchange = showUrl;
+    q("#f-x").onclick = () => m.remove();
+    q("form").onsubmit = e => {
+      e.preventDefault();
+      const name = q("#f-name").value.trim(); if (!name) { q("#f-err").textContent = "Give your codespace a name."; return; }
+      const k = q("#f-net").value, relay = k === "wisp" ? WISP : k === "fetch" ? "fetch" : q("#f-url").value.trim();
+      if (k === "custom" && !/^wisps?:\/\/.+/i.test(relay)) { q("#f-err").textContent = "A custom relay must start with wisp:// or wisps://"; return; }
+      const d = { name, desc: q("#f-desc").value.trim(), memMB: +q("#f-mem").value, relay };
+      if (isNew) list.push(Object.assign({ id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), created: Date.now(), opened: 0 }, d)); else Object.assign(c, d);
+      save(); m.remove(); render();
+    };
+    q("#f-name").focus(); q("#f-name").select();
+  }
+  function confirmDel(c) {
+    const m = modal('<div class="cs-dlg"><h2>Delete "' + esc(c.name) + '"?</h2><p>The files saved for this codespace in this browser, and its forwarded ports, will be permanently deleted.</p><div class="cs-end"><button class="cs-btn" id="d-x">Cancel</button><button class="cs-btn del" id="d-ok">Delete</button></div></div>');
+    m.querySelector("#d-x").onclick = () => m.remove(); m.querySelector("#d-x").focus();
+    m.querySelector("#d-ok").onclick = () => {
+      try { indexedDB.deleteDatabase(dbOf(c)); } catch (e) {}
+      try { localStorage.removeItem("ports" + sfxOf(c)); localStorage.removeItem("portMeta" + sfxOf(c)); } catch (e) {}
+      list = list.filter(x => x !== c); save(); m.remove(); render();
+    };
+  }
+  root.onclick = e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const row = b.closest("[data-id]"), c = row && list.find(x => x.id === row.dataset.id), a = b.dataset.a;
+    if (a === "new") form(null); else if (a === "open" && c) open(c); else if (a === "edit" && c) form(c); else if (a === "del" && c) confirmDel(c);
+  };
+  render();
+  return new Promise(r => { done = r; });
+};
+/* CODESPACES-DASHBOARD-END */
+</script>
+<script>
 (async function () {
+  let CS; try { CS = await window.pickCodespace(); } catch (e) { CS = { id: "default", name: "WebTerm", memMB: 1024, relay: "", db: "webterm", sfx: "" }; }
   const $ = id => document.getElementById(id);
   const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const toast = (m, ms = 2500) => { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", ms); };
   const setStatus = (txt, ok) => $("st-vm").innerHTML = (ok ? '<span class="ok">&#9679;</span> ' : "") + esc(txt);
   const FILES = {lib:"libv86.js", wasm:"v86.wasm", bios:"seabios.bin", vga:"vgabios.bin", kernel:"bzimage", initrd:"initrd.img"};
-  const MEM_MB = 1024;
+  const MEM_MB = CS.memMB || 1024;
+  document.title = CS.name + " - WebTerm [Codespaces]";
+  $("remote").innerHTML = '<i class="codicon codicon-remote"></i>Codespaces: ' + esc(CS.name); $("remote").style.cursor = "pointer"; $("remote").title = "Back to your codespaces";
+  $("remote").onclick = async () => { try { await autosave(); } catch (e) {} location.reload(); };
   const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
   const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -378,7 +509,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   const snapSig = l => JSON.stringify(l.map(f => [f.p, f.mode, f.size, f.m]));
   async function restore() {
     try {
-      db = await new Promise((res, rej) => { const r = indexedDB.open("webterm", 1); r.onupgradeneeded = () => r.result.createObjectStore("fs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      db = await new Promise((res, rej) => { const r = indexedDB.open(CS.db, 1); r.onupgradeneeded = () => r.result.createObjectStore("fs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
       const list = await idb("readonly", s => s.get("mnt")) || [];
       for (const f of list) {
         if (f.dir) { if (emu.fs9p.SearchPath(f.p).id === -1) emu.fs9p.CreateDirectory(baseName(f.p), emu.fs9p.SearchPath(parentOf(f.p)).id); }
@@ -516,8 +647,11 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   let swState = "off";
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol))
     navigator.serviceWorker.register("vm-sw.js").then(() => navigator.serviceWorker.ready).then(() => { swState = "on"; if (portsOpen) portsView(); }).catch(() => { swState = "failed"; });
-  let portsOpen = false, ports = []; try { ports = JSON.parse(localStorage.getItem("ports") || "[]"); } catch (e) {}
-  const savePorts = () => { try { localStorage.setItem("ports", JSON.stringify(ports)); } catch (e) {} };
+  let portsOpen = false, ports = []; try { ports = JSON.parse(localStorage.getItem("ports" + CS.sfx) || "[]"); } catch (e) {}
+  let portMeta = {}; try { portMeta = JSON.parse(localStorage.getItem("portMeta" + CS.sfx) || "{}"); } catch (e) {}
+  const saveMeta = () => { try { localStorage.setItem("portMeta" + CS.sfx, JSON.stringify(portMeta)); } catch (e) {} };
+  function updPortsBadge() { const t = document.querySelector('.pt[data-p="ports"]'); if (t) t.innerHTML = "Ports" + (ports.length ? '<span class="badge">' + ports.length + "</span>" : ""); }
+  const savePorts = () => { try { localStorage.setItem("ports" + CS.sfx, JSON.stringify(ports)); } catch (e) {} updPortsBadge(); if (panelOnPorts()) portsPanel(); };
   function portsView() {
     portsOpen = true;
     const note = swState === "on" ? "" : '<div class="msg" style="color:#e2b340">' + (location.protocol === "file:"
@@ -527,11 +661,11 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       '<div style="display:flex;gap:6px;padding:4px 20px"><input id="pnum" type="number" min="1" max="65535" placeholder="Port" style="flex:1;min-width:0;background:var(--bg2,#3c3c3c);color:inherit;border:1px solid var(--bd);border-radius:3px;padding:4px"><button id="padd">Forward</button></div>' +
       ports.map(p => '<div class="row" style="padding-left:20px"><span style="flex:1">localhost:' + p + '</span><a href="#" data-o="' + p + '" title="Open in browser tab">Open</a> &nbsp; <a href="#" data-c="' + p + '" title="Copy address">Copy</a> &nbsp; <a href="#" data-x="' + p + '" title="Stop forwarding">&#10005;</a></div>').join("");
     const url = p => new URL("__vm/" + p + "/", location.href).href;
-    $("padd").onclick = () => { const n = +$("pnum").value; if (n > 0 && n < 65536 && !ports.includes(n)) { ports.push(n); savePorts(); } portsView(); };
+    $("padd").onclick = () => { const n = +$("pnum").value; if (n > 0 && n < 65536 && !ports.includes(n)) { ports.push(n); portMeta[n] = { origin: "user" }; saveMeta(); savePorts(); } portsView(); };
     $("pnum").onkeydown = e => { if (e.key === "Enter") $("padd").click(); };
     $("tree").querySelectorAll("a[data-o]").forEach(a => a.onclick = e => { e.preventDefault(); if (swState !== "on") return toast("Port helper is not running (see note above)"); window.open(url(a.dataset.o), "_blank"); });
     $("tree").querySelectorAll("a[data-c]").forEach(a => a.onclick = e => { e.preventDefault(); navigator.clipboard && navigator.clipboard.writeText(url(a.dataset.c)).then(() => toast("Copied")); });
-    $("tree").querySelectorAll("a[data-x]").forEach(a => a.onclick = e => { e.preventDefault(); ports = ports.filter(p => p !== +a.dataset.x); savePorts(); portsView(); });
+    $("tree").querySelectorAll("a[data-x]").forEach(a => a.onclick = e => { e.preventDefault(); ports = ports.filter(p => p !== +a.dataset.x); delete portMeta[+a.dataset.x]; saveMeta(); savePorts(); portsView(); });
   }
   // Auto-forward: when a terminal prints a server start-up line ("Serving HTTP on :: port 8000", "Local: http://localhost:5173")
   const apBuf = {};
@@ -544,16 +678,70 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
   }
   function addPort(n) {
     if (ports.includes(n)) return;
-    ports.push(n); savePorts(); toast("Port " + n + " forwarded - open it from the Ports panel", 5000);
+    ports.push(n); portMeta[n] = { origin: "auto" }; saveMeta(); savePorts(); toast("Port " + n + " forwarded - open it from the Ports panel", 5000);
     if (portsOpen) portsView(); if (panelOnPorts()) portsPanel();
   }
   const panelOnPorts = () => { const t = document.querySelector(".pt.on"); return !!t && t.dataset.p === "ports"; };
-  function portsPanel() {      // bottom "Ports" tab: same list, with Open links
+  let selPort = null;
+  const escH = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function portsPanel() {      // bottom "Ports" tab: table like VS Code / Codespaces
     const el = $("pplace"), url = p => new URL("__vm/" + p + "/", location.href).href;
-    el.innerHTML = ports.length ? ports.map(p => '<div style="padding:3px 0">localhost:' + p + ' &nbsp; <a href="#" data-o="' + p + '">Open</a></div>').join("") : "No forwarded ports. Start a server in the terminal and it appears here.";
-    el.querySelectorAll("a[data-o]").forEach(a => a.onclick = e => { e.preventDefault(); if (swState !== "on") return toast("Port helper is not running (see the Ports sidebar)"); window.open(url(a.dataset.o), "_blank"); });
+    el.style.padding = "0"; el.style.overflow = "auto";
+    const rows = ports.map(p => { const m = portMeta[p] || {}, u = url(p);
+      return '<tr data-r="' + p + '"' + (p === selPort ? ' class="sel"' : "") + '><td class="pdot"><span></span></td>' +
+        '<td><div class="pc"><span class="pt1">' + p + (m.label ? ' <i style="opacity:.6">(' + escH(m.label) + ")</i>" : "") + '</span><span class="pact"><i class="codicon codicon-tag" data-l="' + p + '" title="Set Port Label"></i><i class="codicon codicon-close" data-x="' + p + '" title="Stop Forwarding Port"></i></span></div></td>' +
+        '<td><div class="pc"><span class="pt1" title="' + escH(u) + '">' + escH(u) + '</span><span class="pact"><i class="codicon codicon-copy" data-c="' + p + '" title="Copy Local Address"></i><i class="codicon codicon-globe" data-o="' + p + '" title="Open in Browser"></i></span></div></td>' +
+        '<td><div class="pc"><span class="pt1">Process information unavailable</span></div></td>' +
+        '<td><div class="pc"><i class="codicon codicon-lock" style="margin-right:6px"></i><span class="pt1">Private</span></div></td>' +
+        '<td><div class="pc"><span class="pt1">' + (m.origin === "auto" ? "Auto Forwarded" : "User Forwarded") + "</span></div></td></tr>"; }).join("");
+    el.innerHTML = '<table class="ptbl"><colgroup><col style="width:56px"><col style="width:17%"><col style="width:21%"><col style="width:26%"><col style="width:14%"><col></colgroup>' +
+      "<thead><tr><th></th><th>Port</th><th>Local Address</th><th>Running Process</th><th>Visibility</th><th>Origin</th></tr></thead><tbody>" + rows +
+      '<tr class="padd"><td></td><td colspan="5"><button id="paddbtn">Add Port</button></td></tr></tbody></table>';
+    const open = p => { if (swState !== "on") return toast("Port helper is not running (see the Ports sidebar)"); window.open(url(p), "_blank"); };
+    el.querySelectorAll("tr[data-r]").forEach(tr => tr.onclick = () => { selPort = +tr.dataset.r; el.querySelectorAll("tr[data-r]").forEach(x => x.classList.toggle("sel", x === tr)); });
+    el.querySelectorAll("[data-o]").forEach(i => i.onclick = e => { e.stopPropagation(); open(i.dataset.o); });
+    el.querySelectorAll("[data-c]").forEach(i => i.onclick = e => { e.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText(url(i.dataset.c)).then(() => toast("Copied")); });
+    el.querySelectorAll("[data-x]").forEach(i => i.onclick = e => { e.stopPropagation(); const n = +i.dataset.x; ports = ports.filter(q => q !== n); delete portMeta[n]; saveMeta(); savePorts(); if (portsOpen) portsView(); });
+    el.querySelectorAll("[data-l]").forEach(i => i.onclick = e => { e.stopPropagation(); const n = +i.dataset.l, v = prompt("Port label for " + n + " (empty to clear):", (portMeta[n] || {}).label || ""); if (v === null) return; portMeta[n] = Object.assign(portMeta[n] || { origin: "user" }, { label: v.trim() || undefined }); saveMeta(); portsPanel(); });
+    const btn = $("paddbtn");
+    btn.onclick = () => {
+      const cell = btn.parentNode; cell.innerHTML = '<input id="paddin" type="number" min="1" max="65535" placeholder="Port number, then Enter">';
+      const inp = $("paddin"); inp.focus();
+      inp.onkeydown = e => { if (e.key === "Escape") portsPanel(); else if (e.key === "Enter") { const n = +inp.value; if (n > 0 && n < 65536 && !ports.includes(n)) { ports.push(n); portMeta[n] = { origin: "user" }; saveMeta(); savePorts(); if (portsOpen) portsView(); } portsPanel(); } };
+      inp.onblur = () => setTimeout(() => { if ($("paddin")) portsPanel(); }, 150);
+    };
   }
+  updPortsBadge();
   /* VMPORTS-END */
+  /* EXT-AUTOINSTALL-START */
+  // "Auto-install" extension: bash calls command_not_found_handle for unknown commands.
+  // It installs the command with apk and re-runs it. Runs fully in the VM.
+  const WT_CNF = String.raw`command_not_found_handle() {
+  local c="$1"; shift
+  if [ -n "$WT_CNF" ]; then echo "bash: $c: command not found" >&2; return 127; fi
+  local WT_CNF=1
+  echo "[auto-install] '$c' not found - installing with apk..." >&2
+  apk add -q "cmd:$c" 2>/dev/null || apk add -q "$c" 2>/dev/null || { apk update -q 2>/dev/null; apk add -q "cmd:$c" 2>/dev/null || apk add "$c"; }
+  hash -r
+  if command -v "$c" >/dev/null 2>&1; then "$c" "$@"; else echo "bash: $c: command not found" >&2; return 127; fi
+}
+`;
+  const WT_KEY = "ext.autoinstall", WT_FILE = "/etc/profile.d/webterm-autoinstall.sh";
+  const wtOn = () => { try { return localStorage.getItem(WT_KEY) !== "0"; } catch (e) { return true; } };
+  function wtExtBoot() {
+    if (!wtOn() || !emu) return;
+    emu.serial0_send(" mkdir -p /etc/profile.d; echo " + btoa(WT_CNF) + " | base64 -d > " + WT_FILE + "; . " + WT_FILE + "\n");
+  }
+  function extView() {
+    $("tree").innerHTML = '<div class="msg" style="text-align:left;padding:10px"><b>Auto-install missing commands</b><br><br>Type a command that is not installed and the terminal installs it with <code>apk</code>, then runs it.<br><br><label><input type="checkbox" id="wtauto"> Enabled</label><br><br><span style="opacity:.7">Needs network. Applies to the current terminal now, and to terminals 2-4 after a reload.</span></div>';
+    const cb = $("wtauto"); cb.checked = wtOn();
+    cb.onchange = () => {
+      try { localStorage.setItem(WT_KEY, cb.checked ? "1" : "0"); } catch (e) {}
+      if (!ready || !emu) return;
+      if (cb.checked) wtExtBoot(); else emu.serial0_send(" unset -f command_not_found_handle; rm -f " + WT_FILE + "\n");
+    };
+  }
+  /* EXT-AUTOINSTALL-END */
   /* ---------- activity bar, panel tabs, resizing, shortcuts ---------- */
   document.querySelectorAll(".ab[data-view]").forEach(b => b.onclick = () => {
     const v = b.dataset.view, sb = $("sidebar");
@@ -563,7 +751,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
       $("sbtitle").textContent = {explorer:"Explorer", search:"Search", scm:"Source Control", run:"Ports", ext:"Extensions"}[v];
       document.querySelectorAll(".fold,.foldb").forEach(x => x.style.display = v === "explorer" ? "" : "none");
       portsOpen = v === "run";
-      if (v === "explorer") renderTree(); else if (v === "search") searchView(); else if (v === "run") portsView(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : "Not available in WebTerm yet.") + '</div>';
+      if (v === "explorer") renderTree(); else if (v === "search") searchView(); else if (v === "run") portsView(); else if (v === "ext") extView(); else $("tree").innerHTML = '<div class="msg">' + (v === "scm" ? "Use <code>git</code> in the terminal - it's installed in the VM." : "Not available in WebTerm yet.") + '</div>';
     }
     setTimeout(() => { doFit(); editor && editor.layout(); }, 0);
   });
@@ -572,7 +760,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     const isT = p === "terminal";
     $("termwrap").style.display = isT ? "" : "none"; $("termlist").style.display = isT ? "" : "none";
     $("pplace").style.display = isT ? "none" : "block";
-    if (p === "ports") portsPanel(); else if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
+    $("pplace").style.padding = ""; if (p === "ports") portsPanel(); else if (!isT) $("pplace").textContent = {problems:"No problems have been detected in the workspace.", output:"No output.", debug:"Debug console is not available.", ports:"No forwarded ports."}[p];
     else { doFit(); cur.term.focus(); }
   }
   document.querySelectorAll(".pt").forEach(x => x.onclick = () => showPanelTab(x.dataset.p));
@@ -686,9 +874,9 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
     const V = window.V86 || window.V86Starter; if (!V) throw new Error("V86 not defined");
     setStatus("booting Linux (30-90 s)"); term.write("Booting Linux... first prompt can take a minute.\r\n");
     // Network: a Wisp relay (any TCP, incl. HTTPS) if reachable, else v86's HTTP-only "fetch" backend.
-    // Change it in the browser console: localStorage.relay = "fetch" | "wisps://your-server/"
+    // Set per codespace on the Codespaces page (Edit).
     let relay = "wisps://wisp.mercurywork.shop/";
-    try { relay = localStorage.getItem("relay") || relay; } catch (e) {}
+    if (CS.relay) relay = CS.relay;
     if (!/^wisps?:/.test(relay)) relay = "fetch"; // other relay types need DHCP, which this kernel lacks
     if (relay !== "fetch") {
       const ok = await new Promise(res => {
@@ -719,7 +907,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
           // No ICMP on either backend, so ping is replaced. "fetch" also needs plain-http apk repos.
           const net = "ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; printf '#!/bin/sh\\necho \"ping: not available - a web page cannot send real pings. To test a site, try: wget http://example.com\"\\nexit 1\\n' > /usr/local/bin/ping; chmod +x /usr/local/bin/ping"
             + (relay === "fetch" ? "; sed -i s/^https:/http:/ /etc/apk/repositories" : "");
-          setTimeout(() => { emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; " + net + "\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          setTimeout(() => { wtExtBoot(); emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; " + net + "\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
           lastSig = ""; renderTree(); term.focus();
         } }
     });
