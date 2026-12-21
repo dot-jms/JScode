@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WebTerm [Codespaces]</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.1.1/700.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@vscode/codicons@0.0.36/dist/codicon.css">
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-webgl@0.18.0/lib/addon-webgl.js"></script>
 <style>
 :root{--bg:#1f1f1f;--side:#181818;--act:#181818;--bd:#2b2b2b;--fg:#cccccc;--dim:#9d9d9d;--acc:#0078d4;--hov:#2a2d2e;--sel:#04395e;--tab:#181818}
 *{box-sizing:border-box}
@@ -125,6 +129,72 @@ button{background:var(--acc);color:#fff;border:0;border-radius:3px;padding:5px 1
 .ptbl .padd td{border-right:0;padding-top:4px;padding-bottom:4px}.ptbl .padd td:first-child{border-right:1px solid var(--bd)}
 .ptbl button{background:#388a34;color:#fff;border:0;border-radius:2px;padding:5px 16px;font-size:13px;cursor:pointer}
 .ptbl input{width:100%;box-sizing:border-box;background:#3c3c3c;color:var(--fg);border:1px solid var(--acc);padding:4px 6px;font-size:13px}
+
+/* ---- polish: typography, motion, scrollbars, depth ---- */
+:root{--mono:"JetBrains Mono","Cascadia Code","SF Mono",Menlo,Consolas,"Liberation Mono",monospace;--ease:cubic-bezier(.2,.7,.2,1);--bg2:#161b22;--blue:#2f81f7}
+html,body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+::selection{background:#2f81f755}
+*{scrollbar-width:thin;scrollbar-color:#30363d transparent}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#tree{contain:layout style}
+#activity{background:var(--side)}
+.ab{color:#7d8590;transition:color .15s}.ab:hover,.ab.on{color:var(--fg)}
+.ab .codicon{transition:transform .18s var(--ease)}.ab:hover .codicon{transform:scale(1.1)}
+.ab.on::before{width:2px;border-radius:0 2px 2px 0}
+.sbh{font-weight:600;letter-spacing:.7px;height:38px}
+.ico{transition:background .12s,color .12s}.ico:hover{background:#6e768133}
+.rootrow{height:26px;letter-spacing:.3px;transition:background .1s}.rootrow:hover{background:var(--hov)}
+.row{height:24px;transition:background .08s}
+.row.sel{background:#1f6feb26;box-shadow:inset 2px 0 0 var(--blue)}
+.row:hover:not(.sel){background:var(--hov)}
+.row .codicon-folder,.row .codicon-folder-opened{color:#7d8590}
+.msg{line-height:1.6}
+#tabbar{background:var(--side)}
+.tab{font-size:13px;height:35px;transition:background .12s,color .12s}
+.tab:hover:not(.on){background:#0d111788;color:var(--fg)}
+.tab.on{box-shadow:inset 0 -1px 0 var(--bg)}
+.tab .x{transition:background .12s}
+.tab .dot{color:var(--fg);font-size:11px}
+#editorarea{background:var(--bg)}
+#vsplit{height:5px;margin-top:-3px}#vsplit:hover,#vsplit.drag{background:var(--blue)}
+#panel{box-shadow:0 -1px 0 var(--bd)}
+.pt{font-weight:600;letter-spacing:.5px;border-bottom-width:2px;transition:color .12s}
+.pt.on{border-bottom-color:var(--acc)}
+.badge{font-weight:600;min-width:16px;text-align:center}
+#termwrap{padding-left:16px}.xt,#term{left:16px}
+.xterm .xterm-viewport{background-color:transparent!important}
+#termlist{padding:6px 4px 0}
+.tl{border-radius:6px;margin:1px 0;padding:4px 8px;transition:background .1s}.tl:hover:not(.on){background:#ffffff0d}
+button{border-radius:6px;font-weight:500;border:1px solid #ffffff1f;transition:filter .12s,transform .06s}
+button:active{transform:translateY(1px)}
+#status{font-size:12px;gap:14px}
+#remote{transition:background .12s}#remote:hover{background:#2ea043}
+#toast{background:#161b22;border:1px solid var(--bd);border-left:3px solid var(--blue);border-radius:8px;padding:10px 14px;color:var(--fg);max-width:min(440px,92vw);box-shadow:0 8px 24px #010409cc;animation:toastIn .22s var(--ease)}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#menu,#palette{border-radius:10px;box-shadow:0 12px 32px #010409e6;animation:popIn .12s var(--ease)}
+#menu{padding:6px;min-width:240px}#menu div{padding:6px 12px;border-radius:6px}
+#palette{top:10px;padding:8px}#palette input{padding:7px 10px;border-radius:6px;font-size:14px}
+#pallist div{padding:5px 10px;border-radius:6px}
+@keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+#welcome{font-size:14.5px;line-height:1.65}
+#welcome{padding:32px max(26px,calc((100% - 820px)/2))}
+#welcome h1{font-size:30px;letter-spacing:-.4px;border-bottom:1px solid var(--bd)}
+#welcome h2{font-size:20px;border-bottom:1px solid var(--bd2,#21262d);padding-bottom:6px}
+#welcome p{margin:10px 0}#welcome ul{padding-left:22px}#welcome li{margin:5px 0}
+#welcome a:hover{text-decoration:underline}
+#welcome code{font-family:var(--mono);font-size:12.5px;background:#6e768133;color:var(--fg)}
+#welcome pre{border:1px solid var(--bd);border-radius:8px;padding:14px 16px;font-family:var(--mono);font-size:12.5px;line-height:1.55}
+#welcome kbd{font-family:var(--mono)}
+.xc{margin:8px 10px;border:1px solid var(--bd);border-radius:10px;background:#0d1117;transition:border-color .15s,transform .15s var(--ease)}
+.xc:hover{border-color:#484f58;transform:translateY(-1px)}
+.xi{border-radius:10px;box-shadow:inset 0 0 0 1px #ffffff26}
+.xh{margin-top:4px}
+.sw span{transition:background .15s}
+.xsearch input,#q,#palin{transition:border-color .15s,box-shadow .15s}
+.xsearch input:focus,#q:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2f81f733;outline:0}
+.hit{border-radius:4px;margin:0 6px}
+.ptbl tbody tr{transition:background .1s}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -221,7 +291,25 @@ window.pickCodespace = function () {
 .cs-dlg input,.cs-dlg select{width:100%;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;font:inherit}
 .cs-dlg input:focus,.cs-dlg select:focus{outline:2px solid #1f6feb;border-color:transparent}
 .cs-dlg small{display:block;color:var(--dim);margin-top:4px;font-size:12px}
-.cs-err{color:#f85149;font-size:12px;margin-top:8px;min-height:1em}.cs-end{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}`;
+.cs-err{color:#f85149;font-size:12px;margin-top:8px;min-height:1em}.cs-end{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#csdash{background:radial-gradient(1100px 420px at 50% -140px,#1f6feb26,transparent 70%),var(--bg);-webkit-font-smoothing:antialiased}
+#csdash .cs-top{position:sticky;top:0;z-index:2;background:#010409d9;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#csdash .cs-top i{color:var(--fg)}
+.cs-wrap{padding-top:44px}
+.cs-h{margin-bottom:20px}.cs-h h1{font-size:30px;letter-spacing:-.4px}
+.cs-list{border:0;border-radius:0;overflow:visible;display:grid;gap:12px}
+.cs-row,.cs-row:first-child{border:1px solid var(--bd);border-radius:12px;background:#161b22;padding:16px 18px;transition:border-color .15s,transform .15s cubic-bezier(.2,.7,.2,1),box-shadow .15s}
+.cs-row:hover{background:#161b22;border-color:#484f58;transform:translateY(-1px);box-shadow:0 8px 24px #010409b3}
+.cs-ico{width:42px;height:42px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:#21262d;color:var(--fg);flex:none}
+.cs-name{transition:color .12s}.cs-row:hover .cs-name{text-decoration:underline}
+.cs-meta{margin-top:4px}
+.cs-btn{border-radius:8px;transition:background .12s,border-color .12s,transform .06s}.cs-btn:active{transform:translateY(1px)}
+.cs-btn:focus-visible{outline:2px solid #2f81f7;outline-offset:2px}
+.cs-empty{border-radius:12px;background:#161b22}
+.cs-dlg{border-radius:14px;animation:csIn .16s cubic-bezier(.2,.7,.2,1)}
+@keyframes csIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media(max-width:640px){.cs-row{flex-wrap:wrap}.cs-acts{width:100%}.cs-wrap{padding:24px 14px}#csdash .cs-top{padding:12px 16px}}
+@media(prefers-reduced-motion:reduce){.cs-row,.cs-dlg,.cs-btn{animation:none;transition:none}}`;
   document.head.appendChild(style);
   const root = document.createElement("div"); root.id = "csdash"; document.body.appendChild(root);
   let done;
@@ -451,6 +539,11 @@ def prep(d):
 </script>
 <script>
 (async function () {
+  // Start downloading the VM files and the mono font now (all in parallel) while the codespaces page is on screen.
+  const VMF = {lib:"libv86.js", wasm:"v86.wasm", bios:"seabios.bin", vga:"vgabios.bin", kernel:"bzimage", initrd:"initrd.img"};
+  const assetsP = Promise.all(Object.keys(VMF).map(async k => { try { const r = await fetch(VMF[k]); if (r.ok) return [k, await r.arrayBuffer()]; } catch (e) {} return [k, null]; }))
+    .then(a => { const o = {}; for (const [k, v] of a) if (v) o[k] = v; return o; });
+  const fontP = (document.fonts ? Promise.all([document.fonts.load('400 13px "JetBrains Mono"'), document.fonts.load('700 13px "JetBrains Mono"')]) : Promise.resolve()).catch(() => {});
   let CS; try { CS = await window.pickCodespace(); } catch (e) { CS = { id: "default", name: "WebTerm", memMB: 1024, relay: "", db: "webterm", sfx: "" }; }
   const $ = id => document.getElementById(id);
   const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -460,15 +553,35 @@ def prep(d):
   const MEM_MB = CS.memMB || 1024;
   document.title = CS.name + " - WebTerm [Codespaces]";
   $("remote").innerHTML = '<i class="codicon codicon-remote"></i>Codespaces: ' + esc(CS.name); $("remote").style.cursor = "pointer"; $("remote").title = "Back to your codespaces";
-  $("remote").onclick = async () => { try { await autosave(); } catch (e) {} location.reload(); };
+  $("remote").onclick = async () => { try { await autosave(true); } catch (e) {} location.reload(); };
+  // Probe the network relay while the VM files download (it used to run after them, one after the other).
+  let relay = CS.relay || "wisps://wisp.mercurywork.shop/";
+  if (!/^wisps?:/.test(relay)) relay = "fetch"; // other relay types need DHCP, which this kernel lacks
+  const relayP = relay === "fetch" ? Promise.resolve(true) : new Promise(res => {
+    try {
+      const ws = new WebSocket(relay.replace(/^wisp(s?):/, "ws$1:"));
+      const done = v => { clearTimeout(t); ws.onopen = ws.onerror = null; ws.close(); res(v); };
+      const t = setTimeout(() => done(false), 5000);
+      ws.onopen = () => done(true); ws.onerror = () => done(false);
+    } catch (e) { res(false); }
+  });
   const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
   const enc = new TextEncoder(), dec = new TextDecoder();
 
   /* ---------- terminal ---------- */
   if (typeof Terminal === "undefined") { document.body.insertAdjacentHTML("afterbegin", "<pre style='color:#f66;padding:10px;position:absolute;z-index:99'>xterm.js failed to load (CDN blocked?).</pre>"); return; }
-  const term = new Terminal({cursorBlink:true, fontSize:13, fontFamily:"Menlo,Consolas,'Courier New',monospace", theme:{background:"#010409", foreground:"#e6edf3", cursor:"#2f81f7", green:"#3fb950", blue:"#58a6ff", yellow:"#d29922", red:"#ff7b72"}});
+  await Promise.race([fontP, new Promise(r => setTimeout(r, 1500))]);   // so the terminal measures the real font
+  const MONO = "'JetBrains Mono','Cascadia Code','SF Mono',Menlo,Consolas,'Liberation Mono',monospace";
+  const term = new Terminal({cursorBlink:true, cursorStyle:"bar", cursorWidth:2, fontSize:13, lineHeight:1.25, scrollback:5000, fontFamily:MONO, theme:{
+    background:"#010409", foreground:"#e6edf3", cursor:"#2f81f7", cursorAccent:"#010409", selectionBackground:"#2f81f759",
+    black:"#484f58", red:"#ff7b72", green:"#3fb950", yellow:"#d29922", blue:"#58a6ff", magenta:"#bc8cff", cyan:"#39c5cf", white:"#b1bac4",
+    brightBlack:"#6e7681", brightRed:"#ffa198", brightGreen:"#56d364", brightYellow:"#e3b341", brightBlue:"#79c0ff", brightMagenta:"#d2a8ff", brightCyan:"#56d4dd", brightWhite:"#f0f6fc"}});
+  // GPU-accelerated rendering when the browser supports it (falls back to the normal renderer otherwise)
+  // (skipped on software renderers such as SwiftShader/llvmpipe, where it is slower than the normal one)
+  const hasGPU = (() => { try { const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false; const x = gl.getExtension("WEBGL_debug_renderer_info"), r = x ? String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ""; return !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r); } catch (e) { return false; } })();
+  const useGL = t => { try { if (!hasGPU || typeof WebglAddon === "undefined") return; const g = new WebglAddon.WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g); } catch (e) {} };
   const fit = new FitAddon.FitAddon();
-  term.loadAddon(fit); term.open($("term"));
+  term.loadAddon(fit); term.open($("term")); useGL(term);
   const terms = [{term, fit, el:$("term"), port:0, open:true}]; let cur = terms[0];
   const doFit = () => { try { cur.fit.fit(); } catch (e) {} };
   doFit();
@@ -486,7 +599,7 @@ def prep(d):
   const drawTerms = () => $("termlist").innerHTML = terms.filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-' + (t.py ? "zap" : "terminal") + '"></i> ' + (t.py ? "python (fast)" : "bash") + (t.port ? (t.py ? "" : " " + (t.port + 1)) + '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : "Kill Terminal") + '"></span>' : "") + '</div>').join("");
   function pickTerm(t) {
     cur = t; for (const x of terms) x.el.style.display = x === t ? "" : "none";
-    if (!t.term.element) t.term.open(t.el);
+    if (!t.term.element) { t.term.open(t.el); useGL(t.term); }
     drawTerms(); doFit(); t.term.focus();
   }
   function addTerm() {
@@ -502,7 +615,8 @@ def prep(d):
 
   /* ---------- editor (Monaco, with textarea fallback) ---------- */
   let monacoOK = false, editor = null;
-  await new Promise(res => {
+  // Monaco loads in the background: the Linux VM no longer waits for it to start booting.
+  const monacoP = new Promise(res => {
     const s = document.createElement("script"); s.src = MONACO + "/loader.js";
     s.onload = () => {
       try {
@@ -513,12 +627,27 @@ def prep(d):
       } catch (e) { res(false); }
     };
     s.onerror = () => res(false); document.head.appendChild(s);
-  }).then(ok => monacoOK = ok);
-  if (monacoOK) {
-    monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true, rules:[{token:"comment",foreground:"8b949e"},{token:"keyword",foreground:"ff7b72"},{token:"string",foreground:"a5d6ff"},{token:"number",foreground:"79c0ff"},{token:"type",foreground:"ffa657"}], colors:{"editor.background":"#0d1117", "minimap.background":"#0d1117", "editorLineNumber.foreground":"#6e7681"}});
-    editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:14, tabSize:2, detectIndentation:false, minimap:{enabled:true}, scrollBeyondLastLine:false, model:null});
-    editor.onDidChangeCursorPosition(e => $("st-pos").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
-  } else { toast("Monaco editor couldn't load - using a plain text box", 6000); }
+  }).then(ok => {
+    monacoOK = ok;
+    if (ok) {
+      monaco.editor.defineTheme("webterm", {base:"vs-dark", inherit:true,
+        rules:[{token:"comment",foreground:"8b949e",fontStyle:"italic"},{token:"keyword",foreground:"ff7b72"},{token:"string",foreground:"a5d6ff"},{token:"number",foreground:"79c0ff"},{token:"type",foreground:"ffa657"},{token:"type.identifier",foreground:"ffa657"},
+          {token:"tag",foreground:"7ee787"},{token:"attribute.name",foreground:"79c0ff"},{token:"attribute.value",foreground:"a5d6ff"},{token:"regexp",foreground:"a5d6ff"},{token:"delimiter",foreground:"c9d1d9"},{token:"identifier",foreground:"e6edf3"},{token:"predefined",foreground:"d2a8ff"}],
+        colors:{"editor.background":"#0d1117","editor.foreground":"#e6edf3","editor.lineHighlightBackground":"#161b22","editor.lineHighlightBorder":"#00000000","editor.selectionBackground":"#2f81f759","editor.inactiveSelectionBackground":"#2f81f733",
+          "editor.selectionHighlightBackground":"#2f81f726","editor.wordHighlightBackground":"#6e768140","editorCursor.foreground":"#2f81f7","editorLineNumber.foreground":"#6e7681","editorLineNumber.activeForeground":"#e6edf3",
+          "editorIndentGuide.background1":"#21262d","editorIndentGuide.activeBackground1":"#484f58","editorWhitespace.foreground":"#30363d","editorGutter.background":"#0d1117","editorBracketMatch.background":"#2f81f733","editorBracketMatch.border":"#2f81f799",
+          "editorWidget.background":"#161b22","editorWidget.border":"#30363d","editorSuggestWidget.background":"#161b22","editorSuggestWidget.border":"#30363d","editorSuggestWidget.selectedBackground":"#1f6feb55","editorHoverWidget.background":"#161b22","editorHoverWidget.border":"#30363d",
+          "input.background":"#0d1117","input.border":"#30363d","focusBorder":"#2f81f7","list.hoverBackground":"#21262d","list.activeSelectionBackground":"#1f6feb55",
+          "scrollbarSlider.background":"#30363d99","scrollbarSlider.hoverBackground":"#484f58aa","scrollbarSlider.activeBackground":"#6e7681aa","minimap.background":"#0d1117","minimapSlider.background":"#30363d55","minimapSlider.hoverBackground":"#30363d99"}});
+      editor = monaco.editor.create($("monaco"), {theme:"webterm", automaticLayout:true, fontSize:13.5, lineHeight:21, fontFamily:"'JetBrains Mono','Cascadia Code','SF Mono',Menlo,Consolas,monospace", fontLigatures:true,
+        tabSize:2, detectIndentation:false, minimap:{enabled:true, renderCharacters:false, showSlider:"mouseover"}, scrollBeyondLastLine:false, padding:{top:12, bottom:12},
+        smoothScrolling:true, cursorBlinking:"smooth", cursorSmoothCaretAnimation:"on", renderLineHighlight:"all", roundedSelection:true, bracketPairColorization:{enabled:true},
+        guides:{bracketPairs:true, indentation:true}, overviewRulerBorder:false, hideCursorInOverviewRuler:true, renderWhitespace:"selection", scrollbar:{useShadows:false, verticalScrollbarSize:12, horizontalScrollbarSize:12}, model:null});
+      editor.onDidChangeCursorPosition(e => $("st-pos").textContent = "Ln " + e.position.lineNumber + ", Col " + e.position.column);
+      if (active && !active.welcome && !active.preview) show(active);
+    } else { toast("Monaco editor couldn't load - using a plain text box", 6000); }
+    return ok;
+  });
 
   const fileIcon = n => {
     const x = n.toLowerCase().split(".").pop();
@@ -621,6 +750,7 @@ def prep(d):
   setInterval(async () => { if (!ready || document.hidden || $("sidebar").classList.contains("hide") || $("sbtitle").textContent !== "Explorer") return; await emu.poll(); const s = sigOf(); if (s !== lastSig) { lastSig = s; renderTree(); } }, 1500);
 
   async function openFile(p) {
+    await monacoP;   // normally long finished: the VM takes much longer to boot
     let t = tabs.find(x => x.path === p); if (t) { show(t); return; }
     let data; try { data = await emu.read_file(p); } catch (e) { toast("Could not read " + p); return; }
     if (data.length > 3e6) { toast("File too large to edit (" + Math.round(data.length / 1e6) + " MB)"); return; }
@@ -692,10 +822,10 @@ def prep(d):
       savedSig = snapSig(snapshot()); lastSig = ""; renderTree(); if (list.length) toast("Restored your saved files");
     } catch (e) { db = null; toast("Couldn't restore saved files - autosave is off", 6000); }
   }
-  async function autosave() {
+  async function autosave(force) {      // the timer reuses the explorer's recent file list (poll); closing the codespace forces a fresh one
     if (!db || saving) return; saving = true;
     try {
-      await emu.refresh(); const list = snapshot(), sig = snapSig(list);
+      await (force ? emu.refresh() : emu.poll()); const list = snapshot(), sig = snapSig(list);
       if (sig !== savedSig) {
         if (list.reduce((a, f) => a + (f.size || 0), 0) > 5e7) toast("Over 50 MB of files - not autosaving");
         else {
@@ -846,13 +976,15 @@ def prep(d):
     $("tree").querySelectorAll("a[data-x]").forEach(a => a.onclick = e => { e.preventDefault(); ports = ports.filter(p => p !== +a.dataset.x); delete portMeta[+a.dataset.x]; saveMeta(); savePorts(); portsView(); });
   }
   // Auto-forward: when a terminal prints a server start-up line ("Serving HTTP on :: port 8000", "Local: http://localhost:5173")
-  const apBuf = {};
-  function autoPort(k, b) {
-    if (b !== 10) { if (b >= 32) apBuf[k] = ((apBuf[k] || "") + String.fromCharCode(b)).slice(-300); return; }
-    const line = apBuf[k] || ""; apBuf[k] = "";
-    if (!/serving|listening|running|started|local:|available on|ready on/i.test(line)) return;
-    const m = line.match(/(?:port\s+|:)(\d{2,5})(?!\d)/); if (!m) return;
-    const n = +m[1]; if (n === 80 || (n >= 1024 && n < 65536)) addPort(n);
+  const apBuf = {}, latin = new TextDecoder("latin1");
+  function autoPort(k, u8) {            // u8: a whole chunk of terminal output; looks at each finished line
+    const parts = ((apBuf[k] || "") + latin.decode(u8)).split("\n"); apBuf[k] = parts.pop().replace(/[\x00-\x1f]/g, "").slice(-300);
+    for (const raw of parts) {
+      if (!/serving|listening|running|started|local:|available on|ready on/i.test(raw)) continue;
+      const line = raw.replace(/[\x00-\x09\x0b-\x1f]/g, "").slice(-300);
+      const m = line.match(/(?:port\s+|:)(\d{2,5})(?!\d)/); if (!m) continue;
+      const n = +m[1]; if (n === 80 || (n >= 1024 && n < 65536)) addPort(n);
+    }
   }
   function addPort(n) {
     if (ports.includes(n)) return;
@@ -1034,6 +1166,7 @@ def prep(d):
     menu(tb, items);
   });
   setInterval(async () => {
+    if (document.hidden) return;
     $("st-enc").textContent = active && active.path && !active.preview ? "Spaces: 2   UTF-8   LF" : "";
     if (monacoOK) { const m = monaco.editor.getModelMarkers({}), n = v => m.filter(x => x.severity === v).length; $("st-err").lastChild.textContent = " " + n(4); $("st-err").childNodes[1].textContent = " " + n(8) + " "; }
     if (!ready) return;
@@ -1043,11 +1176,11 @@ def prep(d):
 
   /* ---------- the VM runs in a worker: its own thread, so its own CPU core, separate from the page ---------- */
   async function startVM(b) {
-    const pend = new Map(), serL = {}, conns = new Map(); let rid = 1, cid = 1, wk = null, core = null, bootRes = null;
+    const pend = new Map(), serL = {}, serB = {}, conns = new Map(); let rid = 1, cid = 1, wk = null, core = null, bootRes = null;
     const onMsg = m => {
       if (m.t === "booted") bootRes && bootRes("ok");
       else if (m.t === "bootfail") bootRes && bootRes(m.e);
-      else if (m.t === "ser") { const ls = serL[m.port]; if (ls) for (const x of m.d) for (const f of ls) f(x); }
+      else if (m.t === "ser") { const bs = serB[m.port]; if (bs) for (const f of bs) f(m.d); const ls = serL[m.port]; if (ls) for (const x of m.d) for (const f of ls) f(x); }
       else if (m.t === "rpc") { const p = pend.get(m.id); pend.delete(m.id); if (p) m.ok ? p[0](m.r) : p[1](new Error(m.e)); }
       else if (m.t === "net") { const c = conns.get(m.id); if (c) { if (m.ev === "close") conns.delete(m.id); c.emit(m.ev, m.d); } }
     };
@@ -1084,6 +1217,7 @@ def prep(d):
     const poll = () => (snapBusy || Date.now() - snapAt < snapGap ? snapQ : refresh()).catch(() => {});
     return {
       add_listener(ev, f) { const m = /^serial(\d)-output-byte$/.exec(ev); if (m) (serL[m[1]] || (serL[m[1]] = [])).push(f); },
+      add_batch_listener(port, f) { (serB[port] || (serB[port] = [])).push(f); },   // gets each whole chunk (Uint8Array) at once: far cheaper than one call per byte
       serial0_send: str => send({t:"s0", d:str}),
       serial_send_bytes: (port, d) => send({t:"sb", port, d}),
       create_file: (p, d) => rpc("create_file", p, d), read_file: p => rpc("read_file", p), read_files: ps => rpc("read_files", ps),
@@ -1205,12 +1339,9 @@ def prep(d):
 
   /* ---------- boot the Linux VM ---------- */
   openWelcome(); renderTree();
-  const bufs = {};
+  let bufs = {};
   try {
-    for (const k in FILES) {
-      setStatus("loading " + FILES[k]);
-      try { const r = await fetch(FILES[k]); if (r.ok) bufs[k] = await r.arrayBuffer(); } catch (e) {}
-    }
+    setStatus("loading VM files"); bufs = await assetsP;   // already downloading in parallel since the page opened
     let missing = Object.keys(FILES).filter(k => !bufs[k]);
     if (missing.length) {
       term.write("\r\nThe browser can't read the VM files next to this page by itself.\r\nClick \x1b[1;36mSelect VM files\x1b[0m, open the unzipped folder, press Ctrl+A, then Open.\r\nNeeded: " + missing.map(k => FILES[k]).join(", ") + "\r\n");
@@ -1228,18 +1359,9 @@ def prep(d):
     setStatus("booting Linux (30-90 s)"); term.write("Booting Linux... first prompt can take a minute.\r\n");
     // Network: a Wisp relay (any TCP, incl. HTTPS) if reachable, else v86's HTTP-only "fetch" backend.
     // Set per codespace on the Codespaces page (Edit).
-    let relay = "wisps://wisp.mercurywork.shop/";
-    if (CS.relay) relay = CS.relay;
-    if (!/^wisps?:/.test(relay)) relay = "fetch"; // other relay types need DHCP, which this kernel lacks
+    // (the relay was probed in parallel with the downloads: see relayP)
     if (relay !== "fetch") {
-      const ok = await new Promise(res => {
-        try {
-          const ws = new WebSocket(relay.replace(/^wisp(s?):/, "ws$1:"));
-          const done = v => { clearTimeout(t); ws.onopen = ws.onerror = null; ws.close(); res(v); };
-          const t = setTimeout(() => done(false), 5000);
-          ws.onopen = () => done(true); ws.onerror = () => done(false);
-        } catch (e) { res(false); }
-      });
+      const ok = await relayP;
       if (!ok) { term.write("Relay unreachable, using HTTP-only networking.\r\n"); relay = "fetch"; }
       else term.write("Network relay: " + relay + "\r\n");
     }
@@ -1247,10 +1369,10 @@ def prep(d):
       opts:{ memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024, relay,
         cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi" } });
     let tail = "";
-    emu.add_listener("serial0-output-byte", b => {
-      term.write(new Uint8Array([b])); autoPort(0, b);
-      if (!ready) { tail = (tail + String.fromCharCode(b)).slice(-20);
-        if (tail.includes("WEBTERM_READY")) {
+    emu.add_batch_listener(0, u => {
+      term.write(u); autoPort(0, u);
+      if (!ready) { const all = tail + latin.decode(u); tail = all.slice(-20);
+        if (all.includes("WEBTERM_READY")) {
           ready = true; setStatus("running", true);
           restore().then(() => setInterval(autosave, 4000));
           // No ICMP on either backend, so ping is replaced. "fetch" also needs plain-http apk repos.
@@ -1261,7 +1383,7 @@ def prep(d):
         } }
     });
     term.onData(d => emu.serial0_send(d));
-    for (const t of terms.slice(1).filter(x => !x.py)) emu.add_listener("serial" + t.port + "-output-byte", b => { t.term.write(new Uint8Array([b])); autoPort(t.port, b); });
+    for (const t of terms.slice(1).filter(x => !x.py)) emu.add_batch_listener(t.port, u => { t.term.write(u); autoPort(t.port, u); });
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>
