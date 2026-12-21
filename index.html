@@ -586,7 +586,18 @@ def prep(d):
   const doFit = () => { try { cur.fit.fit(); } catch (e) {} };
   doFit();
   let emu = null, ready = false;
-  const send = (t, str) => { if (ready && emu && !t.py) emu.serial_send_bytes(t.port, new TextEncoder().encode(str)); };
+  // Keyboard/paste input goes to the VM in small paced chunks (always in order), as UTF-8. A big paste used to be pushed
+  // into the emulated serial port all at once, which the guest could not keep up with.
+  const inQ = {}, inEnc = new TextEncoder();
+  function feed(port, str) {
+    const b = inEnc.encode(str), s = inQ[port] || (inQ[port] = {q: [], on: false});
+    if (!s.on && b.length <= 64) { emu.serial_send_bytes(port, b); return; }
+    for (let i = 0; i < b.length; i += 64) s.q.push(b.subarray(i, i + 64));
+    if (s.on) return; s.on = true;
+    const pump = () => { const c = s.q.shift(); if (!c) { s.on = false; return; } if (emu) emu.serial_send_bytes(port, c); setTimeout(pump, 4); };
+    pump();
+  }
+  const send = (t, str) => { if (ready && emu && !t.py) feed(t.port, str); };
   const syncSize = () => send(cur, "stty cols " + cur.term.cols + " rows " + cur.term.rows + "\n");
   for (let port = 1; port < 4; port++) {
     const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
@@ -1382,7 +1393,7 @@ def prep(d):
           emu.refresh().then(() => { lastSig = ""; renderTree(); }, () => {}); term.focus();
         } }
     });
-    term.onData(d => emu.serial0_send(d));
+    term.onData(d => feed(0, d));
     for (const t of terms.slice(1).filter(x => !x.py)) emu.add_batch_listener(t.port, u => { t.term.write(u); autoPort(t.port, u); });
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
