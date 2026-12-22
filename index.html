@@ -523,11 +523,13 @@ def prep(d):
         flushOut(); const [c, tr] = changes(); ok({more, changes:c}, tr);
       } else if (m.t === "reset") { py.runPython("pyconsole.buffer = []"); ok(null);
       } else if (m.t === "runfile") {
-        const code = new TextDecoder().decode(py.FS.readFile(fp(m.path))), dir = fp(m.path.replace(/\/[^/]*$/, "") || "/");
-        const g = py.toPy({__name__: "__main__", __file__: fp(m.path)});
+        const hasCode = typeof m.code === "string";
+        const code = hasCode ? m.code : new TextDecoder().decode(py.FS.readFile(fp(m.path))), dir = fp(hasCode ? (m.cwd || "/") : (m.path.replace(/\/[^/]*$/, "") || "/"));
+        const g = py.toPy({__name__: "__main__", __file__: hasCode ? "<string>" : fp(m.path)});
         try {
           py.globals.get("prep")(dir);
-          py.runPython("import sys; sys.argv = [__file__]", {globals: g});
+          if (m.cwd) py.FS.chdir(fp(m.cwd));
+          py.runPython("import sys, os; sys.argv = " + JSON.stringify(hasCode ? ["-c"].concat(m.argv || []) : [fp(m.path)].concat(m.argv || [])) + (m.cwd ? "; os.chdir(" + JSON.stringify(fp(m.cwd)) + ")" : ""), {globals: g});
           await py.runPythonAsync(code, {globals: g});
         } catch (e) { say("\x1b[31m" + (e && e.message || e) + "\x1b[0m\n"); }
         try { g.destroy(); } catch (e) {}
@@ -597,7 +599,7 @@ def prep(d):
     const pump = () => { const c = s.q.shift(); if (!c) { s.on = false; return; } if (emu) emu.serial_send_bytes(port, c); setTimeout(pump, 4); };
     pump();
   }
-  const send = (t, str) => { if (ready && emu && !t.py) feed(t.port, str); };
+  const send = (t, str) => { if (ready && emu && !t.py && !t.fsh) feed(t.port, str); };
   const syncSize = () => send(cur, "stty cols " + cur.term.cols + " rows " + cur.term.rows + "\n");
   for (let port = 1; port < 4; port++) {
     const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
@@ -607,18 +609,21 @@ def prep(d):
   { const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
     const t = new Terminal(term.options); t.options.convertEol = true; const f = new FitAddon.FitAddon(); t.loadAddon(f);
     terms.push({term:t, fit:f, el, port:4, open:false, py:true}); }
-  const drawTerms = () => $("termlist").innerHTML = terms.filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-' + (t.py ? "zap" : "terminal") + '"></i> ' + (t.py ? "python (fast)" : "bash") + (t.port ? (t.py ? "" : " " + (t.port + 1)) + '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : "Kill Terminal") + '"></span>' : "") + '</div>').join("");
+  { const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
+    const t = new Terminal(term.options); t.options.convertEol = true; const f = new FitAddon.FitAddon(); t.loadAddon(f);
+    terms.push({term:t, fit:f, el, port:5, open:true, fsh:true}); }
+  const drawTerms = () => $("termlist").innerHTML = [...terms.filter(t => t.fsh), ...terms.filter(t => !t.fsh)].filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-' + (t.py || t.fsh ? "zap" : "terminal") + '"></i> ' + (t.fsh ? "fast shell" : t.py ? "python (fast)" : "bash") + (t.port ? (t.py || t.fsh ? "" : " " + (t.port + 1)) + '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : t.fsh ? "Close the fast shell" : "Kill Terminal") + '"></span>' : "") + '</div>').join("");
   function pickTerm(t) {
     cur = t; for (const x of terms) x.el.style.display = x === t ? "" : "none";
     if (!t.term.element) { t.term.open(t.el); useGL(t.term); }
     drawTerms(); doFit(); t.term.focus();
   }
   function addTerm() {
-    const t = terms.find(x => !x.open && !x.py); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 4 terminals reached");
+    const t = terms.find(x => !x.open && !x.py && !x.fsh && !x.busy); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 2 VM terminals reached (the other serial port is used by the fast shell)");
     t.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click();
     pickTerm(t); send(t, " stty cols " + t.term.cols + " rows " + t.term.rows + "; clear\n");
   }
-  function killTerm(t) { if (t.py) { pyKill("interrupted"); pyBusy = false; pyShown = false; pyMore = false; pyQ.length = 0; t.term.reset(); t.open = false; pickTerm(terms[0]); return; } send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
+  function killTerm(t) { if (t.fsh) { t.open = false; pickTerm(terms[0]); return; } if (t.py) { pyKill("interrupted"); pyBusy = false; pyShown = false; pyMore = false; pyQ.length = 0; t.term.reset(); t.open = false; pickTerm(terms[0]); return; } send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
   $("termlist").onclick = e => { const d = e.target.closest("[data-t]"); if (!d) return; const t = terms[d.dataset.t]; e.target.closest(".x") ? killTerm(t) : pickTerm(t); };
   drawTerms();
   let rt; addEventListener("resize", () => { doFit(); clearTimeout(rt); rt = setTimeout(syncSize, 700); });
@@ -1114,7 +1119,7 @@ def prep(d):
   addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
   $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Download from Link\u2026", fromUrl], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
   $("addterm").onclick = addTerm;
-  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
+  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["New Fast Shell", () => showFsh()], ["New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
   $("prev").onclick = () => {
     if (!active || active.welcome || !/\.md$/i.test(active.title)) return toast("Open a .md file to preview it");
     if (!active.preview) active.text = curText(active);
@@ -1143,7 +1148,7 @@ def prep(d):
   const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
   const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Download from Link", fromUrl], ["File: Save", saveActive],
     ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
-    ["Terminal: New Terminal", addTerm], ["Terminal: New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Run: Run Python/JS file (fast lane)", fastRun], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
+    ["Terminal: New Terminal", addTerm], ["Terminal: New Fast Shell", () => showFsh()], ["Terminal: New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Run: Run Python/JS file (fast lane)", fastRun], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
   function palDraw() {
     const q = $("palin").value.replace(/^>/, "").trim().toLowerCase();
     palShown = palItems.filter(x => x[0].toLowerCase().includes(q)).slice(0, 50); palSel = Math.max(0, Math.min(palSel, palShown.length - 1));
@@ -1244,7 +1249,7 @@ def prep(d):
   /* ---------- fast lane: Python (WebAssembly) and JavaScript run natively in the page, outside the emulated VM ---------- */
   const IGNF = /(^|\/)(\.git|node_modules|__pycache__)(\/|$)/;
   const pyT = terms[4];
-  let pyW = null, pyReady = null, pyBusy = false, jsW = null, jsStop = null, pid = 0, pyShown = false, pyMore = false, pyLineBuf = "", pyHist = [], pyHi = 0; const pyPend = new Map(), pyQ = [];
+  let pyW = null, pyReady = null, pyBusy = false, jsW = null, jsStop = null, pid = 0, pyShown = false, pyMore = false, pyLineBuf = "", pyHist = [], pyHi = 0, pyRedirect = null; const pyPend = new Map(), pyQ = [];
   const known = new Map(), knownDirs = new Set();
   const pyW_ = s => pyT.term.write(s);
   const pyPrompt = () => pyW_((pyMore ? "... " : ">>> "));
@@ -1259,7 +1264,7 @@ def prep(d):
     if (!/^https?:/.test(index)) return Promise.reject(new Error("the Python lane needs this page to be served over http(s) (GitHub Pages or a local server), not opened as a file"));
     pyW_("\x1b[90mStarting Python (WebAssembly)...\x1b[0m\r\n");
     pyW = new Worker(URL.createObjectURL(new Blob([document.getElementById("pycore").textContent], {type:"text/javascript"})), {type:"module"});
-    pyW.onmessage = ev => { const m = ev.data; if (m.t === "out") pyW_(m.d); else if (m.t === "r") { const p = pyPend.get(m.id); pyPend.delete(m.id); if (p) m.ok ? p.res(m.r) : p.rej(new Error(m.e)); } };
+    pyW.onmessage = ev => { const m = ev.data; if (m.t === "out") (pyRedirect || pyW_)(m.d); else if (m.t === "r") { const p = pyPend.get(m.id); pyPend.delete(m.id); if (p) m.ok ? p.res(m.r) : p.rej(new Error(m.e)); } };
     pyW.onerror = ev => { pyKill("Python worker crashed: " + (ev.message || "unknown")); };
     pyReady = pyCall({t:"init", index}).then(r => { pyW_("\x1b[90mPython " + r.version.split(" ")[0] + " ready. This runs outside the VM, so it is fast. Files in /mnt are shared with the VM. Ctrl+C stops a running program.\x1b[0m\r\n"); return true; },
       e => { pyKill(); throw e; });
@@ -1348,6 +1353,686 @@ def prep(d):
   }
   { const b = $("runcur"); b.onclick = fastRun; const rt0 = renderTabs; renderTabs = function () { rt0(); b.style.display = active && /\.(py|js)$/i.test(active.path || "") ? "" : "none"; }; renderTabs(); }
 
+  /* ---------- fast shell: common commands, Python and JS run right here at full speed; anything else is handed to the Linux VM ---------- */
+  const FT = terms[5], fT = FT.term, HOME = "/mnt";
+  terms[2].busy = true; terms[3].busy = true;   // the VM kernel has only 3 serial ports (ttyS0-2; ttyS3 does not exist). Port 2 is kept for hand-offs from the fast shell, port 3 is dead
+  const SH = {cwd:"/", old:"/", rc:0, hist:[], run:false, abort:false, del:null, queue:"", pending:"", seq:0, stop:null, tabs:0,
+    env:{HOME, USER:"root", LOGNAME:"root", SHELL:"/bin/bash", HOSTNAME:"webterm", LANG:"C.UTF-8", TERM:"xterm-256color", PATH:"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}, exp:new Set()};
+  const fw = s => fT.write(s), dim = s => "\x1b[90m" + s + "\x1b[0m", sleep = ms => new Promise(r => setTimeout(r, ms));
+  class Delegate extends Error {}
+  const nope = why => { throw new Delegate(why); };
+  const waitFor = async f => { while (!f()) await sleep(80); };
+
+  /* paths: the shared folder is /mnt in the VM and "/" here */
+  const normInto = (parts, p) => { for (const s of p.split("/")) { if (!s || s === ".") continue; if (s === "..") { if (!parts.length) nope("outside"); parts.pop(); } else parts.push(s); } return parts; };
+  const vpath = p => {
+    if (p === "~" || p.startsWith("~/")) p = HOME + p.slice(1);
+    if (p.startsWith("/")) { const full = "/" + normInto([], p).join("/"); if (full === HOME) return "/"; if (full.startsWith(HOME + "/")) return full.slice(HOME.length); nope("outside"); }
+    return "/" + normInto(SH.cwd.split("/").filter(Boolean), p).join("/");
+  };
+  const shown = p => HOME + (p === "/" ? "" : p);
+  const sub = (d, n) => d === "/" ? "/" + n : d + "/" + n;
+  const ent = p => p === "/" ? {mode:0x41ED, size:4096, m:Math.floor(Date.now() / 1000)} : fsm.ents.get(p);
+  const isD = p => { const e = ent(p); return !!e && (e.mode & 0xF000) === 0x4000; };
+  const exists = p => !!ent(p);
+  const kidsOf = p => (fsm.kids.get(p) || []).slice().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const rdf = async p => { if (!exists(p)) throw new Error("No such file or directory"); if (isD(p)) throw new Error("Is a directory"); return await emu.read_file(p); };
+  const cat8 = list => { let n = 0; for (const c of list) n += c.length; const o = new Uint8Array(n); let k = 0; for (const c of list) { o.set(c, k); k += c.length; } return o; };
+  const T = u => dec.decode(u);
+
+  /* globbing */
+  const globRe = g => {
+    let r = "^";
+    for (let i = 0; i < g.length; i++) {
+      const c = g[i];
+      if (c === "\\") r += (g[++i] || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      else if (c === "*") r += "[^/]*"; else if (c === "?") r += "[^/]";
+      else if (c === "[") { const j = g.indexOf("]", i + 2); if (j < 0) r += "\\["; else { let cls = g.slice(i + 1, j); if (cls[0] === "!") cls = "^" + cls.slice(1); r += "[" + cls.replace(/\\/g, "\\\\") + "]"; i = j; } }
+      else r += c.replace(/[.+^${}()|\]\\]/g, "\\$&");
+    }
+    return new RegExp(r + "$");
+  };
+  function glob(pat) {
+    const segs = pat.split("/"); let cur = [{s:"", v:SH.cwd}], i = 0;
+    if (pat.startsWith("~/")) { cur = [{s:"~/", v:"/"}]; i = 1; } else if (pat.startsWith("/")) nope("glob outside");
+    for (; i < segs.length; i++) {
+      const g = segs[i], last = i === segs.length - 1, next = [];
+      for (const c of cur) {
+        if (g === "") { if (last) next.push(c); continue; }
+        if (!/[*?[]/.test(g.replace(/\\./g, ""))) {
+          const lit = g.replace(/\\(.)/g, "$1");
+          const v = lit === "." ? c.v : lit === ".." ? (c.v === "/" ? nope("outside") : c.v.replace(/\/[^/]*$/, "") || "/") : sub(c.v, lit);
+          if (last ? exists(v) || lit === "." || lit === ".." : isD(v)) next.push({s:c.s + lit + (last ? "" : "/"), v});
+          continue;
+        }
+        const re = globRe(g);
+        for (const n of kidsOf(c.v)) { if (n[0] === "." && g[0] !== ".") continue; if (!re.test(n)) continue; const v = sub(c.v, n); if (last || isD(v)) next.push({s:c.s + n + (last ? "" : "/"), v}); }
+      }
+      cur = next;
+    }
+    return cur.map(c => c.s).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  }
+
+  /* lexer / parser: anything it does not understand (subshells, $(...), heredocs, loops, ...) goes to the VM */
+  const varVal = n => n === "?" ? String(SH.rc) : n === "$" ? "1" : n === "#" ? "0" : n === "0" ? "bash" : /^\d+$/.test(n) || n === "@" || n === "*" ? "" : n === "PWD" ? shown(SH.cwd) : n === "OLDPWD" ? shown(SH.old) : (SH.env[n] || "");
+  function lex(line) {
+    const toks = []; let i = 0; const n = line.length;
+    const wordEnd = c => c === undefined || " \t\r\n|&;<>()".includes(c);
+    while (i < n) {
+      const c = line[i];
+      if (" \t\r\n".includes(c)) { i++; continue; }
+      if (c === "#") break;
+      const s4 = line.substr(i, 4), s3 = line.substr(i, 3), s2 = line.substr(i, 2);
+      if (s4 === "2>&1" && wordEnd(line[i + 4])) { toks.push({op:"2>&1"}); i += 4; continue; }
+      if (/^[0-9]>/.test(s2) && (i === 0 || " \t".includes(line[i - 1]))) {
+        if (s2[0] !== "1" && s2[0] !== "2") nope("fd"); const ap = line[i + 2] === ">"; if (line[i + 2] === "&") nope("fd");
+        toks.push({op:(s2[0] === "2" ? "2>" : ">") + (ap ? ">" : "")}); i += ap ? 3 : 2; continue;
+      }
+      if (s2 === "&>" || s2 === ">&" || s2 === "<&" || s2 === "<<" || s2 === "<(" || s2 === ">(" || s2 === ";;" || s2 === "|&") nope("syntax");
+      if (c === "(" || c === ")") nope("subshell");
+      if (s2 === "||" || s2 === "&&" || s2 === ">>") { toks.push({op:s2}); i += 2; continue; }
+      if (c === "&") nope("background");
+      if (c === "|" || c === ";" || c === ">" || c === "<") { toks.push({op:c}); i++; continue; }
+      // a word
+      const pieces = []; let lit = "", litQ = false, start = true;
+      const flush = () => { if (lit !== "" || litQ) pieces.push({k:"lit", s:lit, q:litQ}); lit = ""; litQ = false; };
+      while (i < n && !wordEnd(line[i])) {
+        const ch = line[i];
+        if (ch === "\\") { if (i + 1 >= n) nope("incomplete"); if (litQ === false && lit !== "") { flush(); } litQ = true; lit += line[i + 1]; i += 2; flush(); start = false; continue; }
+        if (ch === "'") { const j = line.indexOf("'", i + 1); if (j < 0) nope("incomplete"); flush(); pieces.push({k:"lit", s:line.slice(i + 1, j), q:true}); i = j + 1; start = false; continue; }
+        if (ch === '"') {
+          flush(); i++; let s = "";
+          const fl = () => { if (s !== "") { pieces.push({k:"lit", s, q:true}); s = ""; } };
+          let closed = false;
+          while (i < n) {
+            const d = line[i];
+            if (d === '"') { closed = true; i++; break; }
+            if (d === "\\" && i + 1 < n && '$"`\\\n'.includes(line[i + 1])) { s += line[i + 1] === "\n" ? "" : line[i + 1]; i += 2; continue; }
+            if (d === "`") nope("subst");
+            if (d === "$") {
+              const e = line[i + 1];
+              if (e === "(") nope("subst");
+              if (e === "{") { const j = line.indexOf("}", i); if (j < 0) nope("incomplete"); const nm = line.slice(i + 2, j); if (!/^[A-Za-z_]\w*$/.test(nm)) nope("param"); fl(); pieces.push({k:"var", n:nm, q:true}); i = j + 1; continue; }
+              const m = /^[A-Za-z_]\w*|^[?$#0-9@*]/.exec(line.slice(i + 1)); if (m) { fl(); pieces.push({k:"var", n:m[0], q:true}); i += 1 + m[0].length; continue; }
+            }
+            s += d; i++;
+          }
+          if (!closed) nope("incomplete");
+          if (s === "" && !pieces.length) pieces.push({k:"lit", s:"", q:true}); else fl();
+          start = false; continue;
+        }
+        if (ch === "`") nope("subst");
+        if (ch === "$") {
+          const e = line[i + 1];
+          if (e === "(") nope("subst");
+          if (e === "{") { const j = line.indexOf("}", i); if (j < 0) nope("incomplete"); const nm = line.slice(i + 2, j); if (!/^[A-Za-z_]\w*$/.test(nm)) nope("param"); flush(); pieces.push({k:"var", n:nm, q:false}); i = j + 1; start = false; continue; }
+          const m = /^[A-Za-z_]\w*|^[?$#0-9@*]/.exec(line.slice(i + 1)); if (m) { flush(); pieces.push({k:"var", n:m[0], q:false}); i += 1 + m[0].length; start = false; continue; }
+        }
+        if (ch === "~" && start && (wordEnd(line[i + 1]) || line[i + 1] === "/")) { flush(); pieces.push({k:"tilde"}); i++; start = false; continue; }
+        if (ch === "{" && /\{[^}\s]*[,]|\{\d+\.\.\d+\}/.test(line.slice(i)) && line.indexOf("}", i) > 0 && !" \t".includes(line[i + 1] || " ")) nope("brace");
+        lit += ch; i++; start = false;
+      }
+      flush();
+      toks.push({w:pieces});
+    }
+    return toks;
+  }
+  const wordText = w => w.map(p => p.k === "lit" ? p.s : p.k === "tilde" ? "~" : "$" + p.n).join("");
+  const RESERVED = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select", "time", "!", "{", "}", "[[", "coproc"]);
+  function parse(line) {
+    if (line.includes("\n")) nope("multiline");
+    const toks = lex(line), items = []; let pipe = [], cmd = {w:[], r:[]}, op = ";", afterPipe = false;
+    const endCmd = () => { if (!cmd.w.length && !cmd.r.length) return false; pipe.push(cmd); cmd = {w:[], r:[]}; return true; };
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (t.w) { cmd.w.push(t.w); afterPipe = false; continue; }
+      if (t.op === "2>&1") { cmd.r.push({op:"2>&1"}); afterPipe = false; continue; }
+      if (t.op === ">" || t.op === ">>" || t.op === "<" || t.op === "2>" || t.op === "2>>") { const nx = toks[++i]; if (!nx || !nx.w) nope("syntax"); cmd.r.push({op:t.op, w:nx.w}); afterPipe = false; continue; }
+      if (!endCmd()) nope("syntax");           // an operator with no command before it
+      if (t.op === "|") { afterPipe = true; continue; }
+      items.push({op, pipe}); pipe = []; op = t.op;   // && || ;
+    }
+    if (afterPipe) nope("incomplete");
+    if (endCmd()) items.push({op, pipe}); else if (op !== ";") nope("incomplete");
+    for (const it of items) for (const c of it.pipe) { const f = c.w[0]; if (f && f.length === 1 && f[0].k === "lit" && !f[0].q && RESERVED.has(f[0].s)) nope("keyword"); }
+    return items;
+  }
+  const isAssign = w => w[0] && w[0].k === "lit" && !w[0].q && /^[A-Za-z_]\w*=/.test(w[0].s);
+  function expandWord(w, noSplit) {
+    const out = []; let cur = "", pat = "", started = false, hasG = false;
+    const push = () => { if (started) out.push({text:cur, pat, g:hasG}); cur = ""; pat = ""; started = false; hasG = false; };
+    const esc = s => s.replace(/[*?[\]\\]/g, "\\$&");
+    for (const p of w) {
+      if (p.k === "lit") { cur += p.s; pat += p.q ? esc(p.s) : p.s; if (!p.q && /[*?[]/.test(p.s)) hasG = true; started = true; }
+      else if (p.k === "tilde") { cur += HOME; pat += esc(HOME); started = true; }
+      else {
+        const v = varVal(p.n);
+        if (p.q || noSplit) { cur += v; pat += esc(v); started = true; }
+        else {
+          const parts = v.split(/[ \t\n]+/);
+          parts.forEach((s, k) => { if (k > 0) push(); if (s !== "") { cur += s; pat += esc(s); started = true; } });
+        }
+      }
+    }
+    push();
+    const res = [];
+    for (const f of out) { if (f.g && !noSplit) { const g = glob(f.pat); if (g.length) { res.push(...g); continue; } } res.push(f.text); }
+    return res;
+  }
+
+  /* argument parsing shared by every command; an option a command does not know means "hand it to the VM" */
+  function pargs(spec, args) {
+    const f = {}, v = {}, rest = []; let end = false;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (end || a === "-" || a[0] !== "-" || a.length === 1) { rest.push(a); continue; }
+      if (a === "--") { end = true; continue; }
+      if (a[1] === "-") { const nm = a.slice(2).split("=")[0]; if ((spec.l || []).includes(nm)) { f[nm] = a.includes("=") ? a.slice(a.indexOf("=") + 1) : true; continue; } nope("option " + a); }
+      if (spec.num && /^-\d+$/.test(a)) { v.n = a.slice(1); continue; }
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j];
+        if ((spec.b || "").includes(c)) f[c] = true;
+        else if ((spec.v || "").includes(c)) { const val = a.slice(j + 1) || args[++i]; if (val == null) throw new Error("option requires an argument -- '" + c + "'"); v[c] = val; break; }
+        else nope("option -" + c);
+      }
+    }
+    return {f, v, rest};
+  }
+  const C = {};
+  const def = (names, spec, run) => { for (const n of names.split(" ")) C[n] = Object.assign({spec, run}, spec.x || {}); };
+  const ALIAS = {ll:["ls", "-l"], la:["ls", "-a"], l:["ls", "-lA"]};
+  const rawStr = a => a.replace(/\\(.)/g, (m, c) => c);
+
+  /* --- the commands --- */
+  def("echo", {x:{raw:true, p:() => []}}, ctx => {
+    let a = ctx.args, nl = true, esc = false;
+    while (a.length && /^-[neE]+$/.test(a[0])) { if (a[0].includes("n")) nl = false; if (a[0].includes("e")) esc = true; if (a[0].includes("E")) esc = false; a = a.slice(1); }
+    let s = a.join(" "); if (esc) s = s.replace(/\\(n|t|r|e|a|b|\\|0|x[0-9a-fA-F]{1,2})/g, (m, c) => c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : c === "e" ? "\x1b" : c === "a" ? "\x07" : c === "b" ? "\b" : c === "\\" ? "\\" : c === "0" ? "\0" : String.fromCharCode(parseInt(c.slice(1), 16)));
+    ctx.out(s + (nl ? "\n" : "")); return 0;
+  });
+  def("printf", {x:{raw:true, p:() => [], check: args => { if (!args.length || /%[^sd%]/.test(args[0].replace(/%%/g, ""))) nope("printf format"); }}}, ctx => {
+    const [fmt, ...vals] = ctx.args; let k = 0, out = "";
+    const once = () => fmt.replace(/%%|%[sd]|\\(n|t|r|\\|e|0)/g, m => m === "%%" ? "%" : m === "%s" ? (vals[k++] ?? "") : m === "%d" ? String(parseInt(vals[k++], 10) || 0) : m === "\\n" ? "\n" : m === "\\t" ? "\t" : m === "\\r" ? "\r" : m === "\\e" ? "\x1b" : m === "\\0" ? "\0" : "\\");
+    do { out += once(); } while (k < vals.length && /%[sd]/.test(fmt));
+    ctx.out(out); return 0;
+  });
+  def("pwd", {x:{p:() => []}}, ctx => { ctx.out(shown(SH.cwd) + "\n"); return 0; });
+  def("cd", {}, ctx => {
+    const {rest} = pargs({}, ctx.args); if (rest.length > 1) throw new Error("too many arguments");
+    const t = rest[0] === "-" ? shown(SH.old) : rest[0] || "~", v = vpath(t);
+    if (!exists(v)) throw new Error(t + ": No such file or directory"); if (!isD(v)) throw new Error(t + ": Not a directory");
+    SH.old = SH.cwd; SH.cwd = v; if (rest[0] === "-") ctx.out(shown(v) + "\n"); return 0;
+  });
+  const col = {d:"\x1b[1;34m", x:"\x1b[1;32m", l:"\x1b[1;36m", r:"\x1b[0m"};
+  const modeStr = m => { const t = (m & 0xF000) === 0x4000 ? "d" : (m & 0xF000) === 0xA000 ? "l" : "-"; let s = t; for (let k = 8; k >= 0; k--) s += (m >> k) & 1 ? "rwx"[(8 - k) % 3] : "-"; return s; };
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dateLs = sec => { const d = new Date(sec * 1000), old = Date.now() - d > 15552000000; return MON[d.getMonth()] + " " + String(d.getDate()).padStart(2) + " " + (old ? " " + d.getFullYear() : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")); };
+  def("ls", {b:"aAl1hdFC", l:["color", "group-directories-first"]}, ctx => {
+    const {f, rest} = pargs(C.ls.spec, ctx.args); const paths = rest.length ? rest : ["."];
+    const one = f["1"] || !ctx.tty, ll = f.l, all = f.a || f.A;
+    const label = (name, p) => { const e = ent(p), m = e ? e.mode : 0; let s = name; if (ctx.tty) { const c = (m & 0xF000) === 0x4000 ? col.d : (m & 0xF000) === 0xA000 ? col.l : m & 0x49 ? col.x : ""; if (c) s = c + name + col.r; } if (f.F) s += (m & 0xF000) === 0x4000 ? "/" : (m & 0xF000) === 0xA000 ? "@" : m & 0x49 ? "*" : ""; return s; };
+    const plain = (name, p) => name.length + (f.F && (isD(p) || ((ent(p) || {mode:0}).mode & 0x49)) ? 1 : 0);
+    const line = (name, p) => { const e = ent(p); const sz = f.h ? hs(e.size) : String(e.size); return modeStr(e.mode) + " 1 root root " + sz.padStart(7) + " " + dateLs(e.m) + " " + label(name, p) + "\n"; };
+    const hs = n => n < 1024 ? String(n) : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + "K" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + "M";
+    const show = items => {   // items: [{name, p}]
+      if (ll) { let tot = 0; for (const it of items) tot += Math.ceil((ent(it.p).size || 0) / 4096) * 4; if (items.dir) ctx.out("total " + tot + "\n"); for (const it of items) ctx.out(line(it.name, it.p)); return; }
+      if (one) { for (const it of items) ctx.out(label(it.name, it.p) + "\n"); return; }
+      if (!items.length) return;
+      const w = Math.max(...items.map(it => plain(it.name, it.p))) + 2, cols = Math.max(1, Math.floor(ctx.cols / w)), rows = Math.ceil(items.length / cols);
+      for (let r = 0; r < rows; r++) { let s = ""; for (let c = 0; c < cols; c++) { const it = items[c * rows + r]; if (!it) continue; s += label(it.name, it.p) + (c * rows + r + rows < items.length ? " ".repeat(w - plain(it.name, it.p)) : ""); } ctx.out(s + "\n"); }
+    };
+    let err = 0; const files = [], dirs = [];
+    for (const a of paths) { const p = vpath(a); if (!exists(p)) { ctx.err("ls: cannot access '" + a + "': No such file or directory\n"); err = 2; continue; } if (isD(p) && !f.d) dirs.push({a, p}); else files.push({name:a, p}); }
+    if (files.length) { show(files); if (dirs.length) ctx.out("\n"); }
+    dirs.forEach((d, k) => {
+      if (paths.length > 1) ctx.out(d.a + ":\n");
+      let names = kidsOf(d.p); if (!all) names = names.filter(n => n[0] !== "."); else if (f.a) names = [".", "..", ...names];
+      const items = names.map(n => ({name:n, p:n === "." ? d.p : n === ".." ? (d.p.replace(/\/[^/]*$/, "") || "/") : sub(d.p, n)})); items.dir = true; show(items);
+      if (k < dirs.length - 1) ctx.out("\n");
+    });
+    return err;
+  });
+  const inputs = async (ctx, files, each) => {   // files, or stdin when none
+    if (!files.length) { each(ctx.in || new Uint8Array(0), "-"); return 0; }
+    let rc = 0;
+    for (const a of files) { if (ctx.aborted()) break; try { each(a === "-" ? ctx.in || new Uint8Array(0) : await rdf(vpath(a)), a); } catch (e) { ctx.err(ctx.name + ": " + a + ": " + e.message + "\n"); rc = 1; } }
+    return rc;
+  };
+  def("cat", {b:"n", x:{ni:r => !r.length}}, async ctx => {
+    const {f, rest} = pargs(C.cat.spec, ctx.args); let n = 0;
+    return await inputs(ctx, rest, u => { if (!f.n) { ctx.out(u); return; } const t = T(u).split("\n"); if (t[t.length - 1] === "") t.pop(); ctx.out(t.map(l => String(++n).padStart(6) + "\t" + l).join("\n") + "\n"); });
+  });
+  const lines = u => { const t = T(u); if (!t) return []; const a = t.split("\n"); if (a[a.length - 1] === "") a.pop(); return a; };
+  def("head tail", {v:"nc", num:true, b:"q", x:{ni:r => !r.length}}, async ctx => {
+    const isH = ctx.name === "head", {v, rest} = pargs(C[ctx.name].spec, ctx.args); const plus = !isH && /^\+/.test(v.n || ""); let nn = parseInt(v.n == null ? "10" : v.n, 10); if (isNaN(nn)) throw new Error("invalid number of lines");
+    let first = true; const hdr = rest.length > 1;
+    return await inputs(ctx, rest, (u, a) => {
+      if (hdr) { ctx.out((first ? "" : "\n") + "==> " + a + " <==\n"); first = false; }
+      if (v.c != null) { const k = parseInt(v.c, 10); ctx.out(isH ? u.slice(0, k) : u.slice(Math.max(0, u.length - k))); return; }
+      const l = lines(u); const out = isH ? l.slice(0, nn) : plus ? l.slice(nn - 1) : nn ? l.slice(-nn) : [];
+      if (out.length) ctx.out(out.join("\n") + "\n");
+    });
+  });
+  def("wc", {b:"lwcm", x:{ni:r => !r.length}}, async ctx => {
+    const {f, rest} = pargs(C.wc.spec, ctx.args); const all = !(f.l || f.w || f.c || f.m); let tl = 0, tw = 0, tc = 0, cnt = 0;
+    const fmt = (l, w, c, name) => { const parts = []; if (all || f.l) parts.push(l); if (all || f.w) parts.push(w); if (all || f.c) parts.push(c); if (f.m && !f.c) parts.push(c); return parts.map(x => String(x).padStart(parts.length === 1 && !name ? 0 : 7)).join(" ") + (name && name !== "-" ? " " + name : "") + "\n"; };
+    const rc = await inputs(ctx, rest, (u, a) => { const t = T(u), l = (t.match(/\n/g) || []).length, w = (t.match(/\S+/g) || []).length; tl += l; tw += w; tc += u.length; cnt++; ctx.out(fmt(l, w, u.length, rest.length ? a : "")); });
+    if (cnt > 1) ctx.out(fmt(tl, tw, tc, "total")); return rc;
+  });
+  const breToJs = (p, ere) => {   // translate a grep pattern into a JS regex source
+    let out = "";
+    for (let i = 0; i < p.length; i++) {
+      const c = p[i];
+      if (c === "\\" && i + 1 < p.length) { const d = p[++i]; if (!ere && "(){}|+?".includes(d)) out += d; else if (d === "<" || d === ">") nope("word anchor"); else out += "\\" + d; }
+      else if (!ere && "(){}|+?".includes(c)) out += "\\" + c;
+      else if (c === "[" && p[i + 1] === "[" && p[i + 2] === ":") { const j = p.indexOf(":]", i); if (j < 0) { out += "\\["; continue; } const nm = p.slice(i + 3, j); const m = {alpha:"a-zA-Z", digit:"0-9", alnum:"a-zA-Z0-9", upper:"A-Z", lower:"a-z", space:"\\s", punct:"!-\\/:-@\\[-`{-~", blank:" \\t", xdigit:"0-9a-fA-F"}[nm]; if (!m) nope("class"); out += "[" + m; i = j + 1; }
+      else if (c === "[" && p[i + 1] === ":" ) { const j = p.indexOf(":]", i); const nm = p.slice(i + 2, j); const m = {alpha:"a-zA-Z", digit:"0-9", alnum:"a-zA-Z0-9", upper:"A-Z", lower:"a-z", space:"\\s", punct:"!-\\/:-@\\[-`{-~", blank:" \\t", xdigit:"0-9a-fA-F"}[nm]; if (j < 0 || !m) nope("class"); out += m; i = j + 1; }
+      else out += c;
+    }
+    return out;
+  };
+  def("grep egrep fgrep", {b:"ivncrRlLEFwxHhqsoa", v:"em", x:{ni:(r, a) => (a.includes("-e") ? r.length === 0 : r.length <= 1) && !a.some(x => /^-[a-zA-Z]*[rR]/.test(x)), p:r => r.slice(1)}}, async ctx => {
+    const {f, v, rest} = pargs(C.grep.spec, ctx.args); let pats = v.e != null ? [v.e] : rest.length ? [rest.shift()] : null; if (!pats) throw new Error("no pattern");
+    if (ctx.name === "egrep") f.E = true; if (ctx.name === "fgrep") f.F = true;
+    let res = pats.map(p => (f.F ? p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : breToJs(p, f.E)));
+    let src = res.join("|"); if (f.w) src = "\\b(?:" + src + ")\\b"; if (f.x) src = "^(?:" + src + ")$";
+    let re; try { re = new RegExp(src, f.i ? "i" : ""); } catch (e) { throw new Error("invalid regular expression"); }
+    const rec = f.r || f.R, files = rest.length ? rest : rec ? ["."] : [], multi = files.length > 1 || rec, showName = f.H || (multi && !f.h);
+    const max = v.m != null ? parseInt(v.m, 10) : Infinity; let anyMatch = false, rc = 0;
+    const doOne = (u, name) => {
+      if (u.indexOf(0) >= 0 && !f.a) { if (re.test(T(u))) { ctx.out("Binary file " + name + " matches\n"); anyMatch = true; } return; }
+      const l = lines(u); let c = 0;
+      for (let i = 0; i < l.length && c < max; i++) {
+        if (re.test(l[i]) === !f.v) {
+          c++; anyMatch = true; if (f.q) return; if (f.l || f.L) break; if (f.c) continue;
+          let s = ""; if (showName) s += (ctx.tty ? "\x1b[35m" + name + "\x1b[36m:\x1b[0m" : name + ":"); if (f.n) s += (ctx.tty ? "\x1b[32m" + (i + 1) + "\x1b[36m:\x1b[0m" : (i + 1) + ":");
+          if (f.o) { const g = new RegExp(re.source, re.flags + "g"); for (const m of l[i].matchAll(g)) if (m[0]) ctx.out(s + m[0] + "\n"); continue; }
+          if (ctx.tty && !f.v) { const g = new RegExp(re.source, re.flags + "g"); s += l[i].replace(g, m => m ? "\x1b[1;31m" + m + "\x1b[0m" : m); } else s += l[i];
+          ctx.out(s + "\n");
+        }
+      }
+      if (f.c) ctx.out((showName ? name + ":" : "") + c + "\n"); if (f.l && c) ctx.out(name + "\n"); if (f.L && !c) ctx.out(name + "\n");
+    };
+    const walkDir = async (p, shownP) => { for (const n of kidsOf(p)) { if (ctx.aborted()) return; const q = sub(p, n), s = shownP === "." ? n : shownP.replace(/\/$/, "") + "/" + n; if (isD(q)) await walkDir(q, s); else if (ent(q).size <= 5e6) { try { doOne(await emu.read_file(q), s); } catch (e) {} } } };
+    if (!files.length) { doOne(ctx.in || new Uint8Array(0), "(standard input)"); }
+    else for (const a of files) {
+      try { const p = vpath(a); if (!exists(p)) throw new Error("No such file or directory"); if (isD(p)) { if (!rec) { if (!f.s) ctx.err("grep: " + a + ": Is a directory\n"); continue; } await walkDir(p, a); } else doOne(await emu.read_file(p), a); }
+      catch (e) { if (!f.s) ctx.err("grep: " + a + ": " + e.message + "\n"); rc = 2; }
+    }
+    return rc || (anyMatch ? 0 : 1);
+  });
+  def("mkdir", {b:"pv", v:"m"}, async ctx => {
+    const {f, rest} = pargs(C.mkdir.spec, ctx.args); if (!rest.length) throw new Error("missing operand"); let rc = 0;
+    for (const a of rest) {
+      const p = vpath(a);
+      try {
+        if (exists(p)) { if (f.p) continue; throw new Error("File exists"); }
+        const parts = p.split("/").filter(Boolean); let d = "";
+        for (let i = 0; i < parts.length; i++) { d += "/" + parts[i]; if (exists(d)) { if (!isD(d)) throw new Error("Not a directory"); continue; } if (i < parts.length - 1 && !f.p) throw new Error("No such file or directory"); await emu.mkdir(d); }
+        ctx.dirty = true; if (f.v) ctx.out("mkdir: created directory '" + a + "'\n");
+      } catch (e) { ctx.err("mkdir: cannot create directory '" + a + "': " + e.message + "\n"); rc = 1; }
+    }
+    return rc;
+  });
+  def("touch", {b:"c"}, async ctx => {
+    const {f, rest} = pargs(C.touch.spec, ctx.args); if (!rest.length) throw new Error("missing file operand"); let rc = 0;
+    for (const a of rest) { const p = vpath(a); try { if (isD(p)) continue; if (!exists(p) && f.c) continue; await emu.create_file(p, exists(p) ? await emu.read_file(p) : new Uint8Array(0)); ctx.dirty = true; } catch (e) { ctx.err("touch: cannot touch '" + a + "': No such file or directory\n"); rc = 1; } }
+    return rc;
+  });
+  def("rm", {b:"rRfvd"}, async ctx => {
+    const {f, rest} = pargs(C.rm.spec, ctx.args); if (!rest.length && !f.f) throw new Error("missing operand"); let rc = 0; const r = f.r || f.R;
+    for (const a of rest) {
+      const p = vpath(a);
+      if (p === "/") { ctx.err("rm: refusing to remove '" + HOME + "' itself\n"); rc = 1; continue; }
+      if (!exists(p)) { if (!f.f) { ctx.err("rm: cannot remove '" + a + "': No such file or directory\n"); rc = 1; } continue; }
+      if (isD(p) && !r && !f.d) { ctx.err("rm: cannot remove '" + a + "': Is a directory\n"); rc = 1; continue; }
+      try { await emu.unlink(p); ctx.dirty = true; if (f.v) ctx.out("removed '" + a + "'\n"); } catch (e) { ctx.err("rm: cannot remove '" + a + "': " + e.message + "\n"); rc = 1; }
+    }
+    return rc;
+  });
+  const copyTree = async (src, dst, ctx) => {
+    if (isD(src)) { if (!exists(dst)) await emu.mkdir(dst); for (const n of kidsOf(src)) await copyTree(sub(src, n), sub(dst, n), ctx); }
+    else await emu.create_file(dst, await emu.read_file(src));
+    ctx.dirty = true;
+  };
+  const cpmv = async (ctx, mv) => {
+    const {f, rest} = pargs(mv ? {b:"fiv"} : {b:"rRfvpa"}, ctx.args); const rec = f.r || f.R || f.a;
+    if (rest.length < 2) throw new Error(rest.length ? "missing destination file operand after '" + rest[0] + "'" : "missing file operand");
+    const dstA = rest.pop(), dst = vpath(dstA), dIsDir = exists(dst) && isD(dst); let rc = 0;
+    if (rest.length > 1 && !dIsDir) throw new Error("target '" + dstA + "' is not a directory");
+    for (const a of rest) {
+      const s = vpath(a); const to = dIsDir ? sub(dst, s.split("/").pop()) : dst;
+      try {
+        if (!exists(s)) throw new Error("No such file or directory");
+        if (s === to) throw new Error("'" + a + "' and '" + dstA + "' are the same file");
+        if (isD(s) && !mv && !rec) throw new Error("-r not specified; omitting directory '" + a + "'");
+        if (isD(s) && (to + "/").startsWith(s + "/")) throw new Error("cannot copy a directory into itself");
+        if (mv && s.replace(/\/[^/]*$/, "") === to.replace(/\/[^/]*$/, "") && !exists(to)) { await emu.rename(s, to.split("/").pop()); ctx.dirty = true; }
+        else { await copyTree(s, to, ctx); if (mv) await emu.unlink(s); }
+        if (f.v) ctx.out("'" + a + "' -> '" + (dIsDir ? dstA.replace(/\/$/, "") + "/" + s.split("/").pop() : dstA) + "'\n");
+      } catch (e) { ctx.err((mv ? "mv" : "cp") + ": cannot " + (mv ? "move" : "copy") + " '" + a + "': " + e.message + "\n"); rc = 1; }
+    }
+    return rc;
+  };
+  def("cp", {b:"rRfvpa"}, ctx => cpmv(ctx, false));
+  def("mv", {b:"fiv"}, ctx => cpmv(ctx, true));
+  def("tee", {b:"ai", x:{ni:() => true}}, async ctx => {
+    const {f, rest} = pargs(C.tee.spec, ctx.args), u = ctx.in || new Uint8Array(0); ctx.out(u);
+    for (const a of rest) { const p = vpath(a); await emu.create_file(p, f.a && exists(p) ? cat8([await emu.read_file(p), u]) : u); ctx.dirty = true; } return 0;
+  });
+  const cmpC = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  def("sort", {b:"rnuf", x:{ni:r => !r.length}}, async ctx => {
+    const {f, rest} = pargs(C.sort.spec, ctx.args); let all = []; const rc = await inputs(ctx, rest, u => all.push(...lines(u)));
+    const key = s => f.f ? s.toLowerCase() : s; all.sort(f.n ? (a, b) => (parseFloat(a) || 0) - (parseFloat(b) || 0) || cmpC(a, b) : (a, b) => cmpC(key(a), key(b)));
+    if (f.u) all = all.filter((s, i) => !i || (f.n ? (parseFloat(s) || 0) !== (parseFloat(all[i - 1]) || 0) : key(s) !== key(all[i - 1]))); if (f.r) all.reverse();
+    if (all.length) ctx.out(all.join("\n") + "\n"); return rc;
+  });
+  def("uniq", {b:"cdu", x:{ni:r => !r.length}}, async ctx => {
+    const {f, rest} = pargs(C.uniq.spec, ctx.args); const out = []; let prev = null, n = 0;
+    const emit = () => { if (prev === null) return; if (f.d && n < 2) return; if (f.u && n > 1) return; out.push((f.c ? String(n).padStart(7) + " " : "") + prev); };
+    const rc = await inputs(ctx, rest.slice(0, 1), u => { for (const l of lines(u)) { if (l === prev) n++; else { emit(); prev = l; n = 1; } } }); emit();
+    if (out.length) ctx.out(out.join("\n") + "\n"); return rc;
+  });
+  def("cut", {v:"dfc", b:"s", x:{ni:r => !r.length}}, async ctx => {
+    const {f, v, rest} = pargs(C.cut.spec, ctx.args); if (v.c != null && v.f == null) nope("cut -c"); if (v.f == null) throw new Error("you must specify a list of bytes, characters, or fields");
+    const delim = v.d == null ? "\t" : v.d; const sel = v.f.split(",").map(x => { const m = /^(\d*)-?(\d*)$/.exec(x); if (!m) throw new Error("invalid field list"); return x.includes("-") ? [+m[1] || 1, +m[2] || Infinity] : [+m[1], +m[1]]; });
+    return await inputs(ctx, rest, u => { for (const l of lines(u)) { if (!l.includes(delim)) { if (!f.s) ctx.out(l + "\n"); continue; } const parts = l.split(delim); ctx.out(parts.filter((_, i) => sel.some(([a, b]) => i + 1 >= a && i + 1 <= b)).join(delim) + "\n"); } });
+  });
+  def("basename", {x:{p:() => []}}, ctx => { const [p, suf] = ctx.args; if (p == null) throw new Error("missing operand"); let b = p.replace(/\/+$/, "").split("/").pop() || "/"; if (suf && b.endsWith(suf) && b !== suf) b = b.slice(0, -suf.length); ctx.out(b + "\n"); return 0; });
+  def("dirname", {x:{p:() => []}}, ctx => { for (const p of ctx.args) { const q = p.replace(/\/+$/, ""); ctx.out((q.includes("/") ? q.replace(/\/[^/]*$/, "") || "/" : ".") + "\n"); } return 0; });
+  def("seq", {x:{p:() => []}}, ctx => {
+    const a = ctx.args.map(Number); if (!a.length || a.some(isNaN) || a.length > 3) throw new Error("invalid argument");
+    const [first, inc, last] = a.length === 1 ? [1, 1, a[0]] : a.length === 2 ? [a[0], 1, a[1]] : a; if (!inc) throw new Error("invalid zero increment");
+    let buf = ""; for (let x = first; inc > 0 ? x <= last : x >= last; x += inc) { buf += x + "\n"; if (buf.length > 65536) { ctx.out(buf); buf = ""; } } ctx.out(buf); return 0;
+  });
+  def("sleep", {x:{p:() => []}}, async ctx => { const s = parseFloat(ctx.args[0]); if (isNaN(s)) throw new Error("invalid time interval"); const end = Date.now() + s * 1000; while (Date.now() < end && !ctx.aborted()) await sleep(Math.min(100, end - Date.now())); return 0; });
+  def("true", {x:{p:() => []}}, () => 0); def("false", {x:{p:() => []}}, () => 1);
+  def("clear", {x:{p:() => []}}, ctx => { ctx.out("\x1b[2J\x1b[3J\x1b[H"); return 0; });
+  def("whoami", {x:{p:() => []}}, ctx => { ctx.out("root\n"); return 0; });
+  def("hostname", {x:{p:() => []}}, ctx => { ctx.out("webterm\n"); return 0; });
+  def("uname", {x:{p:() => [], check: a => { if (a.length) nope("uname option"); }}}, ctx => { ctx.out("Linux\n"); return 0; });
+  def("date", {x:{p:() => [], check: a => { if (a.length) nope("date option"); }}}, ctx => { const d = new Date(); ctx.out(d.toLocaleDateString("en-US", {weekday:"short"}) + " " + MON[d.getMonth()] + " " + String(d.getDate()).padStart(2) + " " + d.toTimeString().slice(0, 8) + " " + Intl.DateTimeFormat().resolvedOptions().timeZone + " " + d.getFullYear() + "\n"); return 0; });
+  def("env printenv", {x:{p:() => [], check: a => { if (a.length) nope("env args"); }}}, ctx => { const e = Object.assign({}, SH.env, {PWD:shown(SH.cwd), OLDPWD:shown(SH.old)}); for (const k of Object.keys(e).sort()) ctx.out(k + "=" + e[k] + "\n"); return 0; });
+  def("export", {x:{raw:true, p:() => []}}, ctx => {
+    if (!ctx.args.length) { for (const k of [...SH.exp].sort()) ctx.out("declare -x " + k + '="' + (SH.env[k] || "") + '"\n'); return 0; }
+    for (const a of ctx.args) { const m = /^([A-Za-z_]\w*)(=([\s\S]*))?$/.exec(a); if (!m) throw new Error("`" + a + "': not a valid identifier"); if (m[2] != null) SH.env[m[1]] = m[3]; SH.exp.add(m[1]); } return 0;
+  });
+  def("unset", {x:{raw:true, p:() => []}}, ctx => { for (const a of ctx.args) { delete SH.env[a]; SH.exp.delete(a); } return 0; });
+  def("which type", {x:{p:() => []}}, ctx => { let rc = 0; for (const a of ctx.args) { if (C[a] || ALIAS[a]) ctx.out(a + (ctx.name === "type" ? " is a fast shell command\n" : ": fast shell built-in\n")); else { ctx.err(a + ": not found in the fast shell (the VM will be asked)\n"); rc = 1; } } return rc; });
+  def("history", {x:{p:() => []}}, ctx => { SH.hist.forEach((h, i) => ctx.out(String(i + 1).padStart(5) + "  " + h.replace(/\n/g, " ") + "\n")); return 0; });
+  def("exit logout", {x:{p:() => []}}, ctx => { ctx.out(dim("(the fast shell stays open: close the tab with the trash icon)") + "\n"); return 0; });
+  def("code", {}, ctx => { const {rest} = pargs({}, ctx.args); if (!rest.length) throw new Error("usage: code <file>"); for (const a of rest) { const p = vpath(a); if (!exists(p)) throw new Error(a + ": No such file or directory"); if (isD(p)) throw new Error(a + ": Is a directory"); openFile(p); } return 0; });
+  def("help", {x:{p:() => []}}, ctx => {
+    ctx.out("\x1b[1mFast shell\x1b[0m: these run right here in the browser at full speed:\n  " + Object.keys(C).filter(k => !["exit", "logout"].includes(k)).sort().join(" ") + "\n  python/python3 FILE, python -c CODE, node FILE, node -e CODE (browser versions)\n" +
+      "Anything else (apt, git, npm, gcc, sed, awk, pipes into those, if/for/while, $(...), heredocs, background jobs, ...) is\nhanded to the Linux VM automatically, with the same folder. Ctrl+\\ detaches from a stuck VM command.\n"); return 0;
+  });
+  def("find", {x:{p:() => [], check: a => { const known = new Set(["-name", "-iname", "-type", "-maxdepth", "-mindepth", "-path"]); let i = 0; while (i < a.length && !a[i].startsWith("-")) vpath(a[i++]); for (; i < a.length; i++) { if (!known.has(a[i])) nope("find " + a[i]); i++; if (a[i] == null) throw new Error("missing argument"); if (a[i - 1] === "-type" && !/^[fd]$/.test(a[i])) nope("find type"); } }}}, async ctx => {
+    const a = ctx.args, starts = []; let i = 0; while (i < a.length && !a[i].startsWith("-")) starts.push(a[i++]); if (!starts.length) starts.push(".");
+    const o = {}; for (; i < a.length; i += 2) o[a[i]] = a[i + 1];
+    const nm = o["-name"] != null ? globRe(o["-name"]) : null, inm = o["-iname"] != null ? new RegExp(globRe(o["-iname"]).source, "i") : null, pm = o["-path"] != null ? globRe(o["-path"].replace(/\*/g, "*")) : null;
+    const maxd = o["-maxdepth"] != null ? +o["-maxdepth"] : Infinity, mind = o["-mindepth"] != null ? +o["-mindepth"] : 0; let rc = 0;
+    const visit = (p, s, depth) => {
+      const d = isD(p), name = s === "." ? "." : s.split("/").pop();
+      if (depth >= mind && (o["-type"] == null || (o["-type"] === "d") === d) && (!nm || nm.test(name)) && (!inm || inm.test(name)) && (!pm || pm.test(s))) ctx.out(s + "\n");
+      if (d && depth < maxd) for (const n of kidsOf(p)) { if (ctx.aborted()) return; visit(sub(p, n), s.replace(/\/$/, "") + "/" + n, depth + 1); }
+    };
+    for (const s of starts) { const p = vpath(s); if (!exists(p)) { ctx.err("find: '" + s + "': No such file or directory\n"); rc = 1; continue; } visit(p, s, 0); }
+    return rc;
+  });
+
+  /* Python (WebAssembly) and JavaScript: the fast lane, reached from the shell */
+  def("python python3", {v:"c", b:"uB", x:{p:r => r.slice(0, 1), raw:false}}, async ctx => {
+    const {v, rest} = pargs(C.python.spec, ctx.args);
+    if (v.c == null && !rest.length) { ctx.out(dim("Opening the interactive Python terminal (fast lane)...") + "\n"); showPy(); return 0; }
+    let path = null; if (v.c == null) { path = vpath(rest[0]); if (!exists(path) || isD(path)) { ctx.err("python: can't open file '" + rest[0] + "': No such file\n"); return 2; } }
+    if (pyBusy) { ctx.err("python: the fast Python is busy (Ctrl+C in this shell stops it)\n"); return 1; }
+    pyBusy = true; let rc = 0;
+    try {
+      if (!pyReady) ctx.out(dim("Starting Python (first run only)...") + "\n");
+      await ensurePy(); pyRedirect = d => ctx.out(d); SH.stop = () => { pyKill("interrupted"); };
+      await pySyncIn();
+      const r = await pyCall(v.c != null ? {t:"runfile", code:v.c, argv:rest, cwd:SH.cwd} : {t:"runfile", path, argv:rest.slice(1), cwd:SH.cwd});
+      await pyApplyOut(r.changes);
+    } catch (e) { if (!/interrupted/.test(e.message)) { ctx.err("python: " + e.message + "\n"); rc = 1; } else rc = 130; }
+    pyRedirect = null; SH.stop = null; pyBusy = false; pyDrain(); return rc;
+  });
+  def("node nodejs", {v:"e", b:"p", x:{p:r => r.slice(0, 1)}}, async ctx => {
+    const {v, rest} = pargs(C.node.spec, ctx.args); if (v.e == null && !rest.length) nope("node repl");
+    const code = v.e != null ? v.e : T(await rdf(vpath(rest[0])));
+    if (/\brequire\s*\(|\bprocess\b|\bimport\s+[\w{*]|\bmodule\.exports|\b__dirname\b|\bBuffer\b|\bsetImmediate\b/.test(code)) nope("needs Node APIs");
+    const src = 'const out = s => postMessage(s + "\\n"); const f = (...a) => out(a.map(x => typeof x === "string" ? x : (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })()).join(" "));' +
+      'console.log = console.info = console.debug = f; console.warn = console.error = (...a) => f("\\x1b[31m", ...a, "\\x1b[0m");' +
+      'onmessage = async e => { try { await new (Object.getPrototypeOf(async function(){}).constructor)(e.data)(); } catch (err) { f("\\x1b[31m" + (err && err.stack || err) + "\\x1b[0m"); } postMessage({done:true}); };';
+    let rc = 0;
+    await new Promise(res => {
+      const w = new Worker(URL.createObjectURL(new Blob([src], {type:"text/javascript"})));
+      const end = c => { try { w.terminate(); } catch (e) {} SH.stop = null; res(c); }; SH.stop = () => { rc = 130; end(); };
+      w.onmessage = ev => { if (ev.data && ev.data.done) end(); else ctx.out(String(ev.data)); };
+      w.onerror = ev => { ctx.err((ev.message || "error") + "\n"); rc = 1; end(); };
+      w.postMessage(code);
+    });
+    return rc;
+  });
+
+  /* --- running a line --- */
+  const quote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+  const fsDone = async () => { await emu.refresh(); lastSig = ""; if ($("sbtitle").textContent === "Explorer") renderTree(); };
+  function check(items) {
+    for (const it of items) it.pipe.forEach((cmd, idx) => {
+      if (cmd.w.length && isAssign(cmd.w[0]) && !cmd.w.every(isAssign)) nope("env prefix");
+      for (const r of cmd.r) if (r.w) { const t = expandWord(r.w, true)[0] ?? ""; if (t !== "/dev/null") vpath(t); }
+      if (!cmd.w.length || cmd.w.every(isAssign)) return;
+      let argv = cmd.w.flatMap(w => expandWord(w)); if (!argv.length) return;
+      if (ALIAS[argv[0]]) argv = ALIAS[argv[0]].concat(argv.slice(1));
+      const d = C[argv[0]]; if (!d) nope("unknown command " + argv[0]);
+      const args = argv.slice(1);
+      if (d.check) { d.check(args); return; }
+      if (d.raw) return;
+      const {rest} = pargs(d.spec, args);
+      for (const a of (d.p ? d.p(rest) : rest)) if (a !== "-") vpath(a);
+      if (d.ni && d.ni(rest, args) && idx === 0 && !cmd.r.some(r => r.op === "<")) nope("reads the keyboard");
+    });
+  }
+  async function runStage(cmd, stdin, last) {
+    if (cmd.w.length && cmd.w.every(isAssign)) {
+      for (const w of cmd.w) { const f0 = w[0], k = f0.s.slice(0, f0.s.indexOf("=")); SH.env[k] = expandWord([{k:"lit", s:f0.s.slice(k.length + 1), q:f0.q}, ...w.slice(1)], true).join(""); }
+      return {rc:0, data:null};
+    }
+    let argv = cmd.w.flatMap(w => expandWord(w)); if (!argv.length) return {rc:0, data:null};
+    if (ALIAS[argv[0]]) argv = ALIAS[argv[0]].concat(argv.slice(1));
+    const d = C[argv[0]]; if (!d) nope("unknown command " + argv[0]);
+    let outT = null, errMode = "tty", errT = null, inData = stdin;
+    for (const r of cmd.r) {
+      if (r.op === "2>&1") { errMode = "out"; continue; }
+      const t = expandWord(r.w, true)[0] ?? ""; if (r.op === "<") { inData = await rdf(vpath(t)); continue; }
+      const tgt = t === "/dev/null" ? null : vpath(t), ap = r.op.endsWith(">>");
+      if (r.op[0] === "2") { if (t === "/dev/null") errMode = "null"; else { errMode = "file"; errT = {p:tgt, ap}; } } else outT = t === "/dev/null" ? "null" : {p:tgt, ap};
+    }
+    const chunks = [], errChunks = [], toTerm = last && !outT;
+    const ctx = {name:argv[0], args:argv.slice(1), in:inData, tty:toTerm, cols:fT.cols || 80, dirty:false, aborted:() => SH.abort,
+      out: x => { if (toTerm) fw(x); else if (outT !== "null") chunks.push(typeof x === "string" ? enc.encode(x) : x); },
+      err: s => { if (errMode === "out") ctx.out(s); else if (errMode === "tty") fw(s); else if (errMode === "file") errChunks.push(enc.encode(s)); }};
+    let rc;
+    try { rc = await d.run(ctx); }
+    catch (e) { if (e instanceof Delegate) throw e; ctx.err(argv[0] + ": " + e.message + "\n"); rc = 1; }
+    if (outT && outT !== "null") { const body = cat8(chunks); await emu.create_file(outT.p, outT.ap && exists(outT.p) ? cat8([await emu.read_file(outT.p), body]) : body); ctx.dirty = true; }
+    if (errT) { await emu.create_file(errT.p, errT.ap && exists(errT.p) ? cat8([await emu.read_file(errT.p), cat8(errChunks)]) : cat8(errChunks)); ctx.dirty = true; }
+    if (ctx.dirty) await fsDone();
+    return {rc: typeof rc === "number" ? rc : 0, data: toTerm || outT ? null : cat8(chunks)};
+  }
+  async function runPipe(pipe) {
+    let data = null, rc = 0;
+    for (let i = 0; i < pipe.length; i++) {
+      if (SH.abort) return 130;
+      try { const r = await runStage(pipe[i], data, i === pipe.length - 1); rc = r.rc; data = r.data; }
+      catch (e) {
+        if (!(e instanceof Delegate)) throw e;
+        if (pipe.length === 1 && !pipe[0].r.length) { const argv = pipe[0].w.flatMap(w => expandWord(w)); rc = await delegate(argv.map(quote).join(" ")); data = null; }
+        else { fw("\x1b[31mfast shell: cannot run part of this pipeline here (" + e.message + ")\x1b[0m\r\n"); return 2; }
+      }
+    }
+    return rc;
+  }
+  async function runLine(text) {
+    await waitFor(() => emu);
+    await emu.poll();
+    let items; try { items = parse(text); check(items); } catch (e) { if (!(e instanceof Delegate)) throw e; return await delegate(text); }
+    let rc = SH.rc;
+    for (const it of items) {
+      if (SH.abort) return 130;
+      if (it.op === "&&" && rc !== 0) continue; if (it.op === "||" && rc === 0) continue;
+      rc = await runPipe(it.pipe); SH.rc = rc;
+    }
+    return rc;
+  }
+
+  /* hand-off to the VM: runs in a bash on serial port 2, streamed into this terminal, with the keyboard connected to it */
+  const latin1 = new TextDecoder("latin1");
+  const fwBin = s => { if (s) fT.write(Uint8Array.from(s, c => c.charCodeAt(0))); };
+  async function delegate(text) {
+    if (!ready) { fw(dim("[the Linux VM is still booting: this needs it, waiting...]") + "\r\n"); await waitFor(() => ready || SH.abort); if (SH.abort) return 130; await sleep(400); }
+    const N = 7000 + (++SH.seq) % 90000;
+    const exports = [...SH.exp].map(k => "export " + k + "=" + quote(SH.env[k] ?? "")).join("; ");
+    const script = "export TERM=xterm-256color" + (exports ? "; " + exports : "") + "\n" + text + "\n";
+    let run;
+    const b64 = btoa(unescape(encodeURIComponent(script)));
+    if (b64.length > 3000) { await emu.create_file("/.fsh-cmd", enc.encode(script)); run = ". " + HOME + "/.fsh-cmd; fsrc=$?; rm -f " + HOME + "/.fsh-cmd"; }
+    else run = 'eval "$(echo ' + b64 + ' | base64 -d)"; fsrc=$?';
+    const cmdline = " stty cols " + (fT.cols || 80) + " rows " + (fT.rows || 24) + "; cd " + quote(HOME + (SH.cwd === "/" ? "" : SH.cwd)) + " 2>/dev/null; printf '\\035FSB%d\\n' " + N + "; " + run + "; printf '\\035FSE%d:%d\\n' " + N + " $fsrc\n";
+    const rc = await new Promise(res => { SH.del = {N, state:"wait", acc:"", last:"\n", res}; feed(2, cmdline); });
+    SH.del = null; await fsDone(); return rc;
+  }
+  function delOut(u) {
+    const d = SH.del; if (!d) return;
+    d.acc += latin1.decode(u);
+    for (;;) {
+      if (d.state === "wait") {
+        const k = d.acc.indexOf("\x1dFSB" + d.N); if (k < 0) { d.acc = d.acc.slice(-40); return; }
+        const e = d.acc.indexOf("\n", k); if (e < 0) { d.acc = d.acc.slice(k); return; }
+        d.acc = d.acc.slice(e + 1); d.state = "run"; continue;
+      }
+      const mk = "\x1dFSE" + d.N + ":", k = d.acc.indexOf(mk);
+      if (k >= 0) {
+        const e = d.acc.indexOf("\n", k); if (e < 0) { fwBin(d.acc.slice(0, k)); d.last = d.acc.slice(0, k).slice(-1) || d.last; d.acc = d.acc.slice(k); return; }
+        const before = d.acc.slice(0, k), rc = parseInt(d.acc.slice(k + mk.length, e), 10) || 0; fwBin(before);
+        const lastCh = before.slice(-1) || d.last; if (lastCh !== "\n") fw("\r\n");
+        d.res(rc); return;
+      }
+      let hold = d.acc.lastIndexOf("\x1d"); if (hold >= 0 && !(mk.startsWith(d.acc.slice(hold)) || /^\x1dFSE\d*:?\d*$/.test(d.acc.slice(hold)))) hold = -1;
+      const emit = hold >= 0 ? d.acc.slice(0, hold) : d.acc; fwBin(emit); if (emit) d.last = emit.slice(-1); d.acc = hold >= 0 ? d.acc.slice(hold) : ""; return;
+    }
+  }
+
+  /* --- the line editor --- */
+  const vis = s => s.replace(/\x1b\[[0-9;]*m/g, "");
+  const PROMPT = () => "\x1b[1;33mroot@webterm\x1b[0m:\x1b[1;34m" + (SH.cwd === "/" ? "~" : "~" + SH.cwd) + "\x1b[0m# ";
+  const ed = {buf:"", pos:0, hi:-1, keep:"", p:"", tabbed:false};
+  const curPrompt = () => SH.pending ? "> " : PROMPT();
+  const showPrompt = () => { ed.p = curPrompt(); fw(ed.p); };
+  function redraw(oldPos) {
+    const cols = fT.cols || 80, pl = vis(ed.p).length, o = pl + oldPos, rowsUp = Math.floor(o / cols);
+    let s = (rowsUp ? "\x1b[" + rowsUp + "A" : "") + "\r\x1b[J" + ed.p + ed.buf; const e = pl + ed.buf.length;
+    if (e > 0 && e % cols === 0) s += " \b";
+    const t = pl + ed.pos, up = Math.floor(e / cols) - Math.floor(t / cols), cc = t % cols;
+    if (up > 0) s += "\x1b[" + up + "A"; s += "\r" + (cc ? "\x1b[" + cc + "C" : ""); fw(s);
+  }
+  const resetEd = () => { ed.buf = ""; ed.pos = 0; ed.hi = -1; ed.tabbed = false; };
+  function names() { return Object.keys(C).concat(Object.keys(ALIAS)).sort(); }
+  function complete() {
+    const before = ed.buf.slice(0, ed.pos), ws = Math.max(before.lastIndexOf(" "), before.lastIndexOf("|"), before.lastIndexOf(";"), before.lastIndexOf("&")) + 1, word = before.slice(ws).replace(/\\(.)/g, "$1");
+    const first = /(^|[|;&])\s*$/.test(before.slice(0, ws));
+    let cands = [], pre = "";
+    if (first && !word.includes("/")) cands = names().filter(n => n.startsWith(word));
+    else { const sl = word.lastIndexOf("/"), dirS = sl >= 0 ? word.slice(0, sl + 1) : "", nm = word.slice(sl + 1); let dir; try { dir = vpath(dirS || "."); } catch (e) { return; } if (!isD(dir)) return; pre = dirS; cands = kidsOf(dir).filter(n => n.startsWith(nm) && (nm.startsWith(".") || n[0] !== ".")).map(n => n + (isD(sub(dir, n)) ? "/" : "")); }
+    if (!cands.length) return;
+    let ins = cands[0]; for (const c of cands) { let k = 0; while (k < ins.length && ins[k] === c[k]) k++; ins = ins.slice(0, k); }
+    const typed = word.slice(pre.length);
+    if (ins.length > typed.length || cands.length === 1) {
+      const add = (pre + ins).replace(/ /g, "\\ ") + (cands.length === 1 && !ins.endsWith("/") ? " " : ""), old = ed.pos;
+      ed.buf = ed.buf.slice(0, ws) + add + ed.buf.slice(ed.pos); ed.pos = ws + add.length; redraw(old); ed.tabbed = false;
+    } else if (ed.tabbed) { fw("\r\n" + cands.join("  ") + "\r\n"); ed.p = curPrompt(); fw(ed.p + ed.buf); redraw(ed.buf.length); ed.tabbed = false; } else ed.tabbed = true;
+  }
+  function needMore(txt) {   // is this shell text unfinished (open quote, trailing backslash, heredoc, if/for/while without its end, ...)?
+    const L = txt.split("\n"); let pend = [], depth = 0, paren = 0;
+    for (let li = 0; li < L.length; li++) {
+      let line = L[li];
+      if (pend.length) { if ((pend[0].dash ? line.replace(/^\t+/, "") : line) === pend[0].w) pend.shift(); continue; }
+      let q = "", i = 0, plain = "";
+      for (; i < line.length; i++) {
+        const c = line[i];
+        if (q) { if (c === q) q = ""; else if (q === '"' && c === "\\") i++; continue; }
+        if (c === "\\") { if (i === line.length - 1) { if (li === L.length - 1) return true; } else i++; continue; }
+        if (c === "'" || c === '"') { q = c; continue; }
+        if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) break;
+        plain += c;
+      }
+      if (q) { if (li === L.length - 1) return true; }
+      for (const m of plain.matchAll(/<<(-?)\s*(['"]?)([A-Za-z_][\w]*)\2/g)) pend.push({w:m[3], dash:!!m[1]});
+      for (const part of plain.split(/[;&|\n]+|\(|\)|\{|\}/)) { const w = part.trim().split(/\s+/)[0]; if (/^(if|for|while|until|case|select)$/.test(w)) depth++; else if (/^(fi|done|esac)$/.test(w)) depth--; }
+      paren += (plain.match(/\(/g) || []).length - (plain.match(/\)/g) || []).length; paren += (plain.match(/(^|[\s;&|])\{(\s|$)/g) || []).length - (plain.match(/(^|[\s;&|])\}(\s|;|$)/g) || []).length;
+      if (li === L.length - 1 && (/(\|\||&&|\|)\s*$/.test(plain) )) return true;
+    }
+    return pend.length > 0 || depth > 0 || paren > 0;
+  }
+  async function submit(line) {
+    SH.run = true; SH.abort = false;
+    try {
+      const full = SH.pending ? SH.pending + "\n" + line : line;
+      if (full.trim() && needMore(full)) { SH.pending = full; }
+      else {
+        SH.pending = "";
+        if (full.trim()) { if (SH.hist[SH.hist.length - 1] !== full) SH.hist.push(full); SH.rc = await runLine(full); }
+      }
+    } catch (e) { fw("\x1b[31m" + (e && e.message || e) + "\x1b[0m\r\n"); SH.rc = 1; }
+    SH.run = false; SH.stop = null; showPrompt(); resetEd();
+    if (SH.queue) { const q = SH.queue; SH.queue = ""; keys(q); }
+  }
+  function keys(d) {
+    for (let i = 0; i < d.length; i++) {
+      if (SH.run) { SH.queue += d.slice(i); return; }
+      const c = d[i];
+      if (c === "\x1b") {
+        const m = /^\x1b(\[[0-9;]*[A-Za-z~]|O[A-Za-z])/.exec(d.slice(i)); const seq = m ? m[0] : "\x1b"; i += seq.length - 1; const old = ed.pos;
+        if (seq === "\x1b[D" || seq === "\x1bOD") { if (ed.pos > 0) { ed.pos--; redraw(old); } }
+        else if (seq === "\x1b[C" || seq === "\x1bOC") { if (ed.pos < ed.buf.length) { ed.pos++; redraw(old); } }
+        else if (seq === "\x1b[H" || seq === "\x1bOH" || seq === "\x1b[1~") { ed.pos = 0; redraw(old); }
+        else if (seq === "\x1b[F" || seq === "\x1bOF" || seq === "\x1b[4~") { ed.pos = ed.buf.length; redraw(old); }
+        else if (seq === "\x1b[3~") { if (ed.pos < ed.buf.length) { ed.buf = ed.buf.slice(0, ed.pos) + ed.buf.slice(ed.pos + 1); redraw(old); } }
+        else if (seq === "\x1b[A" || seq === "\x1b[B") {
+          if (!SH.hist.length) continue; if (ed.hi < 0) { ed.keep = ed.buf; ed.hi = SH.hist.length; }
+          ed.hi = Math.max(0, Math.min(SH.hist.length, ed.hi + (seq === "\x1b[A" ? -1 : 1))); ed.buf = ed.hi === SH.hist.length ? ed.keep : SH.hist[ed.hi].replace(/\n/g, " "); ed.pos = ed.buf.length; redraw(old);
+        }
+        continue;
+      }
+      const old = ed.pos;
+      if (c === "\r" || c === "\n") { if (c === "\n" && d[i - 1] === "\r") continue; fw("\r\n"); const l = ed.buf; resetEd(); submit(l); continue; }
+      if (c === "\x7f" || c === "\b") { if (ed.pos > 0) { if (ed.pos === ed.buf.length) { ed.buf = ed.buf.slice(0, -1); ed.pos--; fw("\b \b"); } else { ed.buf = ed.buf.slice(0, ed.pos - 1) + ed.buf.slice(ed.pos); ed.pos--; redraw(old); } } continue; }
+      if (c === "\t") { complete(); continue; }
+      ed.tabbed = false;
+      if (c === "\x03") { fw("^C\r\n"); SH.pending = ""; resetEd(); showPrompt(); continue; }
+      if (c === "\x01") { ed.pos = 0; redraw(old); continue; } if (c === "\x05") { ed.pos = ed.buf.length; redraw(old); continue; }
+      if (c === "\x15") { ed.buf = ed.buf.slice(ed.pos); ed.pos = 0; redraw(old); continue; } if (c === "\x0b") { ed.buf = ed.buf.slice(0, ed.pos); redraw(old); continue; }
+      if (c === "\x17") { const k = ed.buf.slice(0, ed.pos).replace(/\s+$/, "").search(/\S+$/); const s = k < 0 ? 0 : k; ed.buf = ed.buf.slice(0, s) + ed.buf.slice(ed.pos); ed.pos = s; redraw(old); continue; }
+      if (c === "\x0c") { fw("\x1b[2J\x1b[3J\x1b[H"); ed.p = curPrompt(); fw(ed.p + ed.buf); redraw(ed.buf.length); continue; }
+      if (c === "\x04") { if (!ed.buf) fw("\r\n" + dim("(the fast shell stays open: close the tab with the trash icon)") + "\r\n" + (ed.p = curPrompt())); continue; }
+      if (c < " ") continue;
+      if (ed.pos === ed.buf.length) { ed.buf += c; ed.pos++; fw(c); } else { ed.buf = ed.buf.slice(0, ed.pos) + c + ed.buf.slice(ed.pos); ed.pos++; redraw(old); }
+    }
+  }
+  fT.onData(d => {
+    if (SH.del) { if (d === "\x1c") { fw("^\\\r\n" + dim("[detached from the VM command]") + "\r\n"); const r = SH.del.res; SH.del = null; r(130); return; } feed(2, d); return; }
+    if (SH.run) { if (d.includes("\x03")) { SH.abort = true; if (SH.stop) SH.stop(); fw("^C\r\n"); } else SH.queue += d; return; }
+    keys(d);
+  });
+  const note = msg => {
+    if (SH.run) return; const cols = fT.cols || 80, up = Math.floor((vis(ed.p).length + ed.pos) / cols);
+    fw("\r" + (up ? "\x1b[" + up + "A" : "") + "\x1b[J" + dim(msg) + "\r\n"); ed.p = curPrompt(); fw(ed.p + ed.buf); if (ed.pos !== ed.buf.length) redraw(ed.buf.length);
+  };
+  function showFsh() { FT.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click(); pickTerm(FT); }
+  fw("\x1b[1;33mFast shell\x1b[0m " + dim("- common commands, Python and JS run right here at full speed.") + "\r\n" + dim("Anything it can't do is handed to the Linux VM automatically (it is starting in the background). Type help for details.") + "\r\n");
+  waitFor(() => ready).then(() => note("[Linux VM ready: apt, git, npm, gcc ... now work from here too]"));
+  showPrompt(); showFsh();
+
   /* ---------- boot the Linux VM ---------- */
   openWelcome(); renderTree();
   let bufs = {};
@@ -1389,12 +2074,13 @@ def prep(d):
           // No ICMP on either backend, so ping is replaced. "fetch" also needs plain-http apk repos.
           const net = "ip addr add 192.168.86.100/24 dev eth0; ip route add default via 192.168.86.1; echo nameserver 192.168.86.1 > /etc/resolv.conf; printf '#!/bin/sh\\necho \"ping: not available - a web page cannot send real pings. To test a site, try: wget http://example.com\"\\nexit 1\\n' > /usr/local/bin/ping; chmod +x /usr/local/bin/ping"
             + (relay === "fetch" ? "; sed -i s/^https:/http:/ /etc/apk/repositories" : "");
-          setTimeout(() => { wtExtBoot(); emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; " + net + "\n"); emu.serial0_send("for i in 1 2 3; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
-          emu.refresh().then(() => { lastSig = ""; renderTree(); }, () => {}); term.focus();
+          setTimeout(() => { wtExtBoot(); emu.serial0_send("for m in failover net_failover virtio_net; do insmod /usr/local/lib/v86-modules/$m.ko; done 2>/dev/null; ip link set eth0 up; " + net + "\n"); emu.serial0_send("for i in 1 2; do (while :; do setsid -c bash -l </dev/ttyS$i >/dev/ttyS$i 2>&1; sleep 1; done &); done\n"); emu.serial0_send("stty cols " + term.cols + " rows " + term.rows + "; clear\n"); }, 400);
+          emu.refresh().then(() => { lastSig = ""; renderTree(); }, () => {}); if (cur.fsh) cur.term.focus(); else term.focus();
         } }
     });
     term.onData(d => feed(0, d));
-    for (const t of terms.slice(1).filter(x => !x.py)) emu.add_batch_listener(t.port, u => { t.term.write(u); autoPort(t.port, u); });
+    for (const t of terms.slice(1).filter(x => !x.py && !x.fsh && !x.busy)) emu.add_batch_listener(t.port, u => { t.term.write(u); autoPort(t.port, u); });
+    emu.add_batch_listener(2, u => { autoPort(2, u); delOut(u); });
   } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>
