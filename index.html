@@ -418,7 +418,7 @@ window.pickCodespace = function () {
       wasm_path: URL.createObjectURL(new Blob([m.wasm], {type:"application/wasm"})),
       memory_size: o.memory_size, vga_memory_size: o.vga_memory_size,
       bios:{buffer:m.bios}, vga_bios:{buffer:m.vga}, bzimage:{buffer:m.kernel}, initrd:{buffer:m.initrd},
-      filesystem:{}, cmdline:o.cmdline, net_device:{type:"virtio", relay_url:o.relay},
+      filesystem:{}, cmdline:o.cmdline, net_device:{type:"virtio", relay_url:o.relay, doh_server:o.doh || undefined},
       autostart:true, uart1:true, uart2:true, uart3:true, disable_keyboard:true, disable_mouse:true, disable_speaker:true
     });
     for (let k = 0; k < 4; k++) emu.add_listener("serial" + k + "-output-byte", b => { (outq[k] || (outq[k] = [])).push(b); if (!flushT) flushT = setTimeout(flush, 6); });
@@ -567,6 +567,18 @@ def prep(d):
       ws.onopen = () => done(true); ws.onerror = () => done(false);
     } catch (e) { res(false); }
   });
+  // The VM looks up names with DNS-over-HTTPS from the browser. Some networks (school, work, ISP filters) block one provider,
+  // so try several in parallel and use the first that answers.
+  const dohP = relay === "fetch" ? Promise.resolve("") : (async () => {
+    const hosts = ["cloudflare-dns.com", "dns.google", "dns.quad9.net", "doh.opendns.com", "dns.adguard-dns.com"];
+    const q = btoa(String.fromCharCode(0,1,1,0,0,1,0,0,0,0,0,0,7,101,120,97,109,112,108,101,3,99,111,109,0,0,1,0,1)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    const tryOne = h => new Promise((res, rej) => {
+      const ac = new AbortController(), t = setTimeout(() => { ac.abort(); rej(); }, 4500);
+      fetch("https://" + h + "/dns-query?dns=" + q, { headers: { accept: "application/dns-message" }, signal: ac.signal })
+        .then(async r => { const b = new Uint8Array(await r.arrayBuffer()); clearTimeout(t); r.ok && b.length > 12 && b[3] % 16 === 0 && b[7] > 0 ? res(h) : rej(); }, () => { clearTimeout(t); rej(); });
+    });
+    try { return await Promise.any(hosts.map(tryOne)); } catch (e) { return null; }
+  })();
   const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs";
   const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -2061,8 +2073,11 @@ def prep(d):
       if (!ok) { term.write("Relay unreachable, using HTTP-only networking.\r\n"); relay = "fetch"; }
       else term.write("Network relay: " + relay + "\r\n");
     }
+    const doh = relay === "fetch" ? "" : await dohP;
+    if (relay !== "fetch" && !doh) { term.write("\x1b[33mNo DNS-over-HTTPS provider is reachable from this network (it may be blocking them), so names will not resolve. Using HTTP-only networking instead.\x1b[0m\r\n"); relay = "fetch"; }
+    else if (doh && doh !== "cloudflare-dns.com") term.write("DNS provider: " + doh + " (the default one is blocked here)\r\n");
     emu = await startVM({ lib:bufs.lib, wasm:bufs.wasm, bios:bufs.bios, vga:bufs.vga, kernel:bufs.kernel, initrd:bufs.initrd,
-      opts:{ memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024, relay,
+      opts:{ memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024, relay, doh,
         cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi" } });
     let tail = "";
     emu.add_batch_listener(0, u => {
