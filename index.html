@@ -218,7 +218,7 @@ button:active{transform:translateY(1px)}
    <div class="fold"><i class="codicon codicon-chevron-right"></i>TIMELINE</div><div class="foldb">No timeline information.</div>
   </div>
   <div id="editorcol">
-   <div id="tabbar"><div id="tabs"></div><div id="eact"><span class="ico" id="runcur" style="display:none" title="Run in the fast lane (Python / JavaScript, not emulated)"><i class="codicon codicon-play"></i></span><span class="ico" id="prev" title="Toggle Markdown preview"><i class="codicon codicon-open-preview"></i></span><span class="ico" id="dlcur" title="Download file"><i class="codicon codicon-cloud-download"></i></span></div></div>
+   <div id="tabbar"><div id="tabs"></div><div id="eact"><span class="ico" id="runcur" style="display:none" title="Run this file (Python / JavaScript)"><i class="codicon codicon-play"></i></span><span class="ico" id="prev" title="Toggle Markdown preview"><i class="codicon codicon-open-preview"></i></span><span class="ico" id="dlcur" title="Download file"><i class="codicon codicon-cloud-download"></i></span></div></div>
    <div id="editorarea"><div id="monaco"></div><textarea id="fallback" spellcheck="false"></textarea><div id="welcome"></div></div>
    <div id="vsplit"></div>
    <div id="panel">
@@ -596,7 +596,7 @@ def prep(d):
   const useGL = t => { try { if (!hasGPU || typeof WebglAddon === "undefined") return; const g = new WebglAddon.WebglAddon(); g.onContextLoss(() => g.dispose()); t.loadAddon(g); } catch (e) {} };
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit); term.open($("term")); useGL(term);
-  const terms = [{term, fit, el:$("term"), port:0, open:true}]; let cur = terms[0];
+  const terms = [{term, fit, el:$("term"), port:0, open:false}]; let cur = terms[0];
   const doFit = () => { try { cur.fit.fit(); } catch (e) {} };
   doFit();
   let emu = null, ready = false;
@@ -624,18 +624,26 @@ def prep(d):
   { const el = document.createElement("div"); el.className = "xt"; el.style.display = "none"; $("termwrap").appendChild(el);
     const t = new Terminal(term.options); t.options.convertEol = true; const f = new FitAddon.FitAddon(); t.loadAddon(f);
     terms.push({term:t, fit:f, el, port:5, open:true, fsh:true}); }
-  const drawTerms = () => $("termlist").innerHTML = [...terms.filter(t => t.fsh), ...terms.filter(t => !t.fsh)].filter(t => t.open).map(t => '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + t.port + '"><i class="codicon codicon-' + (t.py || t.fsh ? "zap" : "terminal") + '"></i> ' + (t.fsh ? "fast shell" : t.py ? "python (fast)" : "bash") + (t.port ? (t.py || t.fsh ? "" : " " + (t.port + 1)) + '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : t.fsh ? "Close the fast shell" : "Kill Terminal") + '"></span>' : "") + '</div>').join("");
+  const drawTerms = () => { let n = 1; $("termlist").innerHTML = [...terms.filter(t => t.fsh), ...terms.filter(t => !t.fsh)].filter(t => t.open).map(t => {
+    const name = t.py ? "python" : t.fsh ? "bash" : "bash " + (++n);
+    return '<div class="tl' + (t === cur ? " on" : "") + '" data-t="' + terms.indexOf(t) + '"><i class="codicon codicon-' + (t.py ? "zap" : "terminal") + '"></i> ' + name + (t.fsh ? "" : '<span class="x codicon codicon-trash" title="' + (t.py ? "Close and stop Python" : "Kill Terminal") + '"></span>') + '</div>'; }).join(""); };
   function pickTerm(t) {
     cur = t; for (const x of terms) x.el.style.display = x === t ? "" : "none";
     if (!t.term.element) { t.term.open(t.el); useGL(t.term); }
     drawTerms(); doFit(); t.term.focus();
   }
   function addTerm() {
-    const t = terms.find(x => !x.open && !x.py && !x.fsh && !x.busy); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 2 VM terminals reached (the other serial port is used by the fast shell)");
+    const t = terms.find(x => !x.open && !x.py && !x.fsh && !x.busy); if (!ready) return toast("VM still booting"); if (!t) return toast("Limit of 3 terminals reached");
     t.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click();
-    pickTerm(t); send(t, " stty cols " + t.term.cols + " rows " + t.term.rows + "; clear\n");
+    t.term.reset(); pickTerm(t); send(t, " stty cols " + t.term.cols + " rows " + t.term.rows + "; clear\n");
   }
-  function killTerm(t) { if (t.fsh) { t.open = false; pickTerm(terms[0]); return; } if (t.py) { pyKill("interrupted"); pyBusy = false; pyShown = false; pyMore = false; pyQ.length = 0; t.term.reset(); t.open = false; pickTerm(terms[0]); return; } send(t, "\x03"); setTimeout(() => { send(t, " cd; exit\n"); setTimeout(() => t.term.reset(), 400); }, 200); t.open = false; pickTerm(cur === t ? terms[0] : cur); }
+  function killTerm(t) {
+    const main = terms.find(x => x.fsh);
+    if (t.fsh) return;
+    if (t.py) { pyKill("interrupted"); pyBusy = false; pyShown = false; pyMore = false; pyQ.length = 0; t.term.reset(); t.open = false; pickTerm(main); return; }
+    send(t, "\x03"); setTimeout(() => { send(t, t.port ? " cd; exit\n" : " cd; clear\n"); setTimeout(() => t.term.reset(), 400); }, 200);
+    t.open = false; pickTerm(cur === t ? main : cur);
+  }
   $("termlist").onclick = e => { const d = e.target.closest("[data-t]"); if (!d) return; const t = terms[d.dataset.t]; e.target.closest(".x") ? killTerm(t) : pickTerm(t); };
   drawTerms();
   let rt; addEventListener("resize", () => { doFit(); clearTimeout(rt); rt = setTimeout(syncSize, 700); });
@@ -736,7 +744,7 @@ def prep(d):
   }
   const README = [
     "# WebTerm Codespace", "A real Alpine Linux machine running inside your browser.", "## Get started",
-    "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below (for Python and JS files, the green play button runs them in the **fast lane**: real Python in WebAssembly, no VM emulation)",
+    "- Make a file with the buttons next to **WEBTERM [CODESPACES]** in the Explorer", "- Or upload files from your computer with the cloud button", "- Run code in the **Terminal** below (Python and JS run instantly in the browser, and everything else (apt, git, gcc ...) runs in a full Linux VM that starts in the background; the green play button runs the open .py or .js file)",
     "## Try it", "```", "echo 'print(\"hi from python\")' > hello.py", "python3 hello.py", "```",
     "## Shortcuts", "- `Ctrl+S` save", "- `Ctrl+B` sidebar", "- `Ctrl+J` panel", "- `Ctrl+Backtick` terminal",
     "## Good to know", "The Explorer shows `/mnt`. Files there are saved in this browser every few seconds and come back after a reload. Download anything important, since clearing browser data erases them."
@@ -1073,7 +1081,7 @@ def prep(d):
   function extView() {
     const exts = [
       {id:"auto", sec:"Built-in", icon:"package", color:"#2f81f7", name:"Auto-install missing commands", ver:"1.0", desc:"Type a command that is not installed and the terminal installs it with apk, then runs it. Needs network.", note:"Applies to the current terminal now, and to terminals 2-4 after a reload.", toggle:true},
-      {id:"py", sec:"Built-in", icon:"zap", color:"#3fb950", name:"Python (fast lane)", ver:"Python 3.14", desc:"Real Python compiled to WebAssembly. Runs outside the emulated VM, so it is much faster. Open it from the terminal menu or press the play button on a .py file.", status:() => pyReady ? "Running" : "Not started yet"},
+      {id:"py", sec:"Built-in", icon:"zap", color:"#3fb950", name:"Python", ver:"Python 3.14", desc:"Real Python compiled to WebAssembly. Runs right in the browser, so it is fast. Open it from the terminal menu or press the play button on a .py file.", status:() => pyReady ? "Running" : "Not started yet"},
       {id:"js", sec:"Built-in", icon:"play-circle", color:"#d29922", name:"JavaScript runner", ver:"Browser JS", desc:"Runs .js files natively in the browser with the play button. Supports top-level await. No Node.js APIs or file access."}
     ];
     const card = x => '<div class="xc" data-id="' + x.id + '"><div class="xi" style="background:' + x.color + '"><i class="codicon codicon-' + x.icon + '"></i></div><div class="xb">' +
@@ -1131,7 +1139,7 @@ def prep(d):
   addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("menu").style.display = "none"; });
   $("burger").onclick = () => menu($("burger"), [["New File\u2026", newFile], ["New Folder\u2026", newFolder], ["Upload Files\u2026", () => $("upfiles").click()], ["Download from Link\u2026", fromUrl], ["Save  (Ctrl+S)", saveActive], ["Toggle Sidebar  (Ctrl+B)", () => document.querySelector('.ab[data-view="explorer"]').click()], ["Toggle Panel  (Ctrl+J)", togglePanel], ["Open README", openWelcome]]);
   $("addterm").onclick = addTerm;
-  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["New Fast Shell", () => showFsh()], ["New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
+  $("termmore").onclick = () => menu($("termmore"), [["New Terminal", addTerm], ["New Python Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Clear Terminal", () => { cur.term.clear(); send(cur, "\n"); cur.term.focus(); }]]);
   $("prev").onclick = () => {
     if (!active || active.welcome || !/\.md$/i.test(active.title)) return toast("Open a .md file to preview it");
     if (!active.preview) active.text = curText(active);
@@ -1160,7 +1168,7 @@ def prep(d):
   const allFiles = (d = "/", out = [], depth = 0) => { for (const it of listDir(d)) { if (out.length > 500) break; if (!it.d) out.push(it.p); else if (depth < 6 && it.n !== ".git" && it.n !== "node_modules") allFiles(it.p, out, depth + 1); } return out; };
   const commands = () => [["File: New File", newFile], ["File: New Folder", newFolder], ["File: Upload Files", () => $("upfiles").click()], ["File: Download from Link", fromUrl], ["File: Save", saveActive],
     ["View: Toggle Sidebar", () => document.querySelector('.ab[data-view="explorer"]').click()], ["View: Toggle Panel", togglePanel], ["Terminal: Focus", () => { if ($("panel").classList.contains("hide")) togglePanel(); showPanelTab("terminal"); }],
-    ["Terminal: New Terminal", addTerm], ["Terminal: New Fast Shell", () => showFsh()], ["Terminal: New Python (fast) Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Run: Run Python/JS file (fast lane)", fastRun], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
+    ["Terminal: New Terminal", addTerm], ["Terminal: New Python Terminal", () => { if (!ready) return toast("VM still booting"); showPy(); }], ["Run: Run Python/JS file", fastRun], ["Terminal: Clear", () => cur.term.clear()], ["Markdown: Toggle Preview", () => $("prev").click()], ["Help: Open README", openWelcome]];
   function palDraw() {
     const q = $("palin").value.replace(/^>/, "").trim().toLowerCase();
     palShown = palItems.filter(x => x[0].toLowerCase().includes(q)).slice(0, 50); palSel = Math.max(0, Math.min(palSel, palShown.length - 1));
@@ -1278,7 +1286,7 @@ def prep(d):
     pyW = new Worker(URL.createObjectURL(new Blob([document.getElementById("pycore").textContent], {type:"text/javascript"})), {type:"module"});
     pyW.onmessage = ev => { const m = ev.data; if (m.t === "out") (pyRedirect || pyW_)(m.d); else if (m.t === "r") { const p = pyPend.get(m.id); pyPend.delete(m.id); if (p) m.ok ? p.res(m.r) : p.rej(new Error(m.e)); } };
     pyW.onerror = ev => { pyKill("Python worker crashed: " + (ev.message || "unknown")); };
-    pyReady = pyCall({t:"init", index}).then(r => { pyW_("\x1b[90mPython " + r.version.split(" ")[0] + " ready. This runs outside the VM, so it is fast. Files in /mnt are shared with the VM. Ctrl+C stops a running program.\x1b[0m\r\n"); return true; },
+    pyReady = pyCall({t:"init", index}).then(r => { pyW_("\x1b[90mPython " + r.version.split(" ")[0] + " ready. Files in /mnt are shared with the VM. Ctrl+C stops a running program.\x1b[0m\r\n"); return true; },
       e => { pyKill(); throw e; });
     return pyReady;
   }
@@ -1339,8 +1347,8 @@ def prep(d):
   async function fastRun() {
     if (!ready) return toast("VM still booting");
     const t = active; if (!t || !t.path) return toast("Open a .py or .js file first");
-    const ext = (t.path.match(/\.(py|js)$/i) || [])[1]; if (!ext) return toast("The fast lane runs .py and .js files");
-    if (pyBusy) return toast("The fast lane is busy - press Ctrl+C in its terminal to stop it");
+    const ext = (t.path.match(/\.(py|js)$/i) || [])[1]; if (!ext) return toast("Only .py and .js files can be run");
+    if (pyBusy) return toast("Python is busy - press Ctrl+C in its terminal to stop it");
     pyBusy = true; showPy();
     try {
       if (t.dirty) await saveActive();
@@ -1770,12 +1778,12 @@ def prep(d):
     for (const a of ctx.args) { const m = /^([A-Za-z_]\w*)(=([\s\S]*))?$/.exec(a); if (!m) throw new Error("`" + a + "': not a valid identifier"); if (m[2] != null) SH.env[m[1]] = m[3]; SH.exp.add(m[1]); } return 0;
   });
   def("unset", {x:{raw:true, p:() => []}}, ctx => { for (const a of ctx.args) { delete SH.env[a]; SH.exp.delete(a); } return 0; });
-  def("which type", {x:{p:() => []}}, ctx => { let rc = 0; for (const a of ctx.args) { if (C[a] || ALIAS[a]) ctx.out(a + (ctx.name === "type" ? " is a fast shell command\n" : ": fast shell built-in\n")); else { ctx.err(a + ": not found in the fast shell (the VM will be asked)\n"); rc = 1; } } return rc; });
+  def("which type", {x:{p:() => []}}, ctx => { let rc = 0; for (const a of ctx.args) { if (C[a] || ALIAS[a]) ctx.out(a + (ctx.name === "type" ? " is a shell built-in\n" : ": shell built-in\n")); else { ctx.err(a + ": not found in the fast shell (the VM will be asked)\n"); rc = 1; } } return rc; });
   def("history", {x:{p:() => []}}, ctx => { SH.hist.forEach((h, i) => ctx.out(String(i + 1).padStart(5) + "  " + h.replace(/\n/g, " ") + "\n")); return 0; });
-  def("exit logout", {x:{p:() => []}}, ctx => { ctx.out(dim("(the fast shell stays open: close the tab with the trash icon)") + "\n"); return 0; });
+  def("exit logout", {x:{p:() => []}}, ctx => { ctx.out(dim("(this terminal stays open)") + "\n"); return 0; });
   def("code", {}, ctx => { const {rest} = pargs({}, ctx.args); if (!rest.length) throw new Error("usage: code <file>"); for (const a of rest) { const p = vpath(a); if (!exists(p)) throw new Error(a + ": No such file or directory"); if (isD(p)) throw new Error(a + ": Is a directory"); openFile(p); } return 0; });
   def("help", {x:{p:() => []}}, ctx => {
-    ctx.out("\x1b[1mFast shell\x1b[0m: these run right here in the browser at full speed:\n  " + Object.keys(C).filter(k => !["exit", "logout"].includes(k)).sort().join(" ") + "\n  python/python3 FILE, python -c CODE, node FILE, node -e CODE (browser versions)\n" +
+    ctx.out("\x1b[1mThese commands run instantly in the browser:\x1b[0m\n  " + Object.keys(C).filter(k => !["exit", "logout"].includes(k)).sort().join(" ") + "\n  python/python3 FILE, python -c CODE, node FILE, node -e CODE (browser versions)\n" +
       "Anything else (apt, git, npm, gcc, sed, awk, pipes into those, if/for/while, $(...), heredocs, background jobs, ...) is\nhanded to the Linux VM automatically, with the same folder. Ctrl+\\ detaches from a stuck VM command.\n"); return 0;
   });
   def("find", {x:{p:() => [], check: a => { const known = new Set(["-name", "-iname", "-type", "-maxdepth", "-mindepth", "-path"]); let i = 0; while (i < a.length && !a[i].startsWith("-")) vpath(a[i++]); for (; i < a.length; i++) { if (!known.has(a[i])) nope("find " + a[i]); i++; if (a[i] == null) throw new Error("missing argument"); if (a[i - 1] === "-type" && !/^[fd]$/.test(a[i])) nope("find type"); } }}}, async ctx => {
@@ -1795,9 +1803,9 @@ def prep(d):
   /* Python (WebAssembly) and JavaScript: the fast lane, reached from the shell */
   def("python python3", {v:"c", b:"uB", x:{p:r => r.slice(0, 1), raw:false}}, async ctx => {
     const {v, rest} = pargs(C.python.spec, ctx.args);
-    if (v.c == null && !rest.length) { ctx.out(dim("Opening the interactive Python terminal (fast lane)...") + "\n"); showPy(); return 0; }
+    if (v.c == null && !rest.length) { ctx.out(dim("Opening the interactive Python terminal...") + "\n"); showPy(); return 0; }
     let path = null; if (v.c == null) { path = vpath(rest[0]); if (!exists(path) || isD(path)) { ctx.err("python: can't open file '" + rest[0] + "': No such file\n"); return 2; } }
-    if (pyBusy) { ctx.err("python: the fast Python is busy (Ctrl+C in this shell stops it)\n"); return 1; }
+    if (pyBusy) { ctx.err("python: Python is busy (Ctrl+C in this shell stops it)\n"); return 1; }
     pyBusy = true; let rc = 0;
     try {
       if (!pyReady) ctx.out(dim("Starting Python (first run only)...") + "\n");
@@ -1880,7 +1888,7 @@ def prep(d):
       catch (e) {
         if (!(e instanceof Delegate)) throw e;
         if (pipe.length === 1 && !pipe[0].r.length) { const argv = pipe[0].w.flatMap(w => expandWord(w)); rc = await delegate(argv.map(quote).join(" ")); data = null; }
-        else { fw("\x1b[31mfast shell: cannot run part of this pipeline here (" + e.message + ")\x1b[0m\r\n"); return 2; }
+        else { fw("\x1b[31mbash: cannot run part of this pipeline here (" + e.message + ")\x1b[0m\r\n"); return 2; }
       }
     }
     return rc;
@@ -2026,7 +2034,7 @@ def prep(d):
       if (c === "\x15") { ed.buf = ed.buf.slice(ed.pos); ed.pos = 0; redraw(old); continue; } if (c === "\x0b") { ed.buf = ed.buf.slice(0, ed.pos); redraw(old); continue; }
       if (c === "\x17") { const k = ed.buf.slice(0, ed.pos).replace(/\s+$/, "").search(/\S+$/); const s = k < 0 ? 0 : k; ed.buf = ed.buf.slice(0, s) + ed.buf.slice(ed.pos); ed.pos = s; redraw(old); continue; }
       if (c === "\x0c") { fw("\x1b[2J\x1b[3J\x1b[H"); ed.p = curPrompt(); fw(ed.p + ed.buf); redraw(ed.buf.length); continue; }
-      if (c === "\x04") { if (!ed.buf) fw("\r\n" + dim("(the fast shell stays open: close the tab with the trash icon)") + "\r\n" + (ed.p = curPrompt())); continue; }
+      if (c === "\x04") { if (!ed.buf) fw("\r\n" + dim("(this terminal stays open)") + "\r\n" + (ed.p = curPrompt())); continue; }
       if (c < " ") continue;
       if (ed.pos === ed.buf.length) { ed.buf += c; ed.pos++; fw(c); } else { ed.buf = ed.buf.slice(0, ed.pos) + c + ed.buf.slice(ed.pos); ed.pos++; redraw(old); }
     }
@@ -2040,8 +2048,13 @@ def prep(d):
     if (SH.run) return; const cols = fT.cols || 80, up = Math.floor((vis(ed.p).length + ed.pos) / cols);
     fw("\r" + (up ? "\x1b[" + up + "A" : "") + "\x1b[J" + dim(msg) + "\r\n"); ed.p = curPrompt(); fw(ed.p + ed.buf); if (ed.pos !== ed.buf.length) redraw(ed.buf.length);
   };
+  const say = msg => {   // a message from the VM boot, shown in the main terminal even while a command runs
+    if (SH.run) { fw("\r\n" + msg.replace(/\r?\n/g, "\r\n") + "\r\n"); return; }
+    const cols = fT.cols || 80, up = Math.floor((vis(ed.p).length + ed.pos) / cols);
+    fw("\r" + (up ? "\x1b[" + up + "A" : "") + "\x1b[J" + msg.replace(/\r?\n/g, "\r\n") + "\r\n"); ed.p = curPrompt(); fw(ed.p + ed.buf); if (ed.pos !== ed.buf.length) redraw(ed.buf.length);
+  };
   function showFsh() { FT.open = true; if ($("panel").classList.contains("hide")) $("closep").click(); document.querySelector('.pt[data-p="terminal"]').click(); pickTerm(FT); }
-  fw("\x1b[1;33mFast shell\x1b[0m " + dim("- common commands, Python and JS run right here at full speed.") + "\r\n" + dim("Anything it can't do is handed to the Linux VM automatically (it is starting in the background). Type help for details.") + "\r\n");
+  fw(dim("Common commands, Python and JS run instantly. Anything else (apt, git, gcc ...) runs in a full Linux VM that is starting in the background. Type help for details.") + "\r\n");
   waitFor(() => ready).then(() => note("[Linux VM ready: apt, git, npm, gcc ... now work from here too]"));
   showPrompt(); showFsh();
 
@@ -2052,7 +2065,7 @@ def prep(d):
     setStatus("loading VM files"); bufs = await assetsP;   // already downloading in parallel since the page opened
     let missing = Object.keys(FILES).filter(k => !bufs[k]);
     if (missing.length) {
-      term.write("\r\nThe browser can't read the VM files next to this page by itself.\r\nClick \x1b[1;36mSelect VM files\x1b[0m, open the unzipped folder, press Ctrl+A, then Open.\r\nNeeded: " + missing.map(k => FILES[k]).join(", ") + "\r\n");
+      say("\r\nThe browser can't read the VM files next to this page by itself.\r\nClick \x1b[1;36mSelect VM files\x1b[0m, open the unzipped folder, press Ctrl+A, then Open.\r\nNeeded: " + missing.map(k => FILES[k]).join(", ") + "\r\n");
       setStatus("waiting for VM files");
       $("pickbar").style.display = "flex"; $("pick").onclick = () => $("picker").click();
       await new Promise(resolve => {
@@ -2060,22 +2073,21 @@ def prep(d):
           const byName = {}; for (const f of e.target.files) byName[f.name] = f;
           for (const k of missing) if (byName[FILES[k]]) { setStatus("reading " + FILES[k]); bufs[k] = await byName[FILES[k]].arrayBuffer(); }
           missing = Object.keys(FILES).filter(k => !bufs[k]);
-          if (!missing.length) { $("pickbar").style.display = "none"; resolve(); } else term.write("[still missing] " + missing.map(k => FILES[k]).join(", ") + "\r\n");
+          if (!missing.length) { $("pickbar").style.display = "none"; resolve(); } else say("[still missing] " + missing.map(k => FILES[k]).join(", ") + "\r\n");
         };
       });
     }
-    setStatus("booting Linux (30-90 s)"); term.write("Booting Linux... first prompt can take a minute.\r\n");
+    setStatus("booting Linux (30-90 s)");
     // Network: a Wisp relay (any TCP, incl. HTTPS) if reachable, else v86's HTTP-only "fetch" backend.
     // Set per codespace on the Codespaces page (Edit).
     // (the relay was probed in parallel with the downloads: see relayP)
     if (relay !== "fetch") {
       const ok = await relayP;
-      if (!ok) { term.write("Relay unreachable, using HTTP-only networking.\r\n"); relay = "fetch"; }
-      else term.write("Network relay: " + relay + "\r\n");
+      if (!ok) { say("Relay unreachable, using HTTP-only networking.\r\n"); relay = "fetch"; }
     }
     const doh = relay === "fetch" ? "" : await dohP;
-    if (relay !== "fetch" && !doh) { term.write("\x1b[33mNo DNS-over-HTTPS provider is reachable from this network (it may be blocking them), so names will not resolve. Using HTTP-only networking instead.\x1b[0m\r\n"); relay = "fetch"; }
-    else if (doh && doh !== "cloudflare-dns.com") term.write("DNS provider: " + doh + " (the default one is blocked here)\r\n");
+    if (relay !== "fetch" && !doh) { say("\x1b[33mNo DNS-over-HTTPS provider is reachable from this network (it may be blocking them), so names will not resolve. Using HTTP-only networking instead.\x1b[0m\r\n"); relay = "fetch"; }
+    else if (doh && doh !== "cloudflare-dns.com") say("DNS provider: " + doh + " (the default one is blocked here)\r\n");
     emu = await startVM({ lib:bufs.lib, wasm:bufs.wasm, bios:bufs.bios, vga:bufs.vga, kernel:bufs.kernel, initrd:bufs.initrd,
       opts:{ memory_size: MEM_MB * 1024 * 1024, vga_memory_size: 2 * 1024 * 1024, relay, doh,
         cmdline:"console=ttyS0,115200 quiet loglevel=3 rdinit=/init-shell panic=-1 acpi=off pci=nomsi" } });
@@ -2096,7 +2108,7 @@ def prep(d):
     term.onData(d => feed(0, d));
     for (const t of terms.slice(1).filter(x => !x.py && !x.fsh && !x.busy)) emu.add_batch_listener(t.port, u => { t.term.write(u); autoPort(t.port, u); });
     emu.add_batch_listener(2, u => { autoPort(2, u); delOut(u); });
-  } catch (e) { setStatus("error"); term.write("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
+  } catch (e) { setStatus("error"); say("\r\n\x1b[31mBoot failed: " + (e && e.message || e) + "\x1b[0m\r\n"); }
 })();
 </script>
 </body>
